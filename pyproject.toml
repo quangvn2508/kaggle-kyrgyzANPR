@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kyrgyz-anpr"
+version = "0.1.0"
+description = "Simple ANPR dataset utilities"
+readme = "README.md"
+"requires-python" = ">=3.8"
+
+# Core runtime dependencies
+dependencies = [
+  "Pillow>=9.0.0",
+  "pandas>=1.0.0",
+]
+
+[project.optional-dependencies]
+tests = ["pytest>=7.0"]
+
+# Development / linting dependencies
+dev = [
+  "pre-commit>=3.5.0",
+  "ruff>=0.15.16",
+]
+
+[tool.ruff]
+line-length = 88
+exclude = [".git", "__pycache__", "build", "dist", "kyrgyz_anpr.egg-info"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "C", "B", "N"]
+extend-select = ["RUF"]
+ignore = ["E203"]
+extend-ignore = []
+
+[tool.setuptools.packages.find]
+where = [""]
