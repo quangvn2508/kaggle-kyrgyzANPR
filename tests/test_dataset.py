@@ -5,6 +5,7 @@ from PIL import Image
 
 from kyrgyz_anpr.augmentation import VisionAugmentation
 from kyrgyz_anpr.dataset import ANPRDataset
+from kyrgyz_anpr.model import get_model_template
 
 
 def make_image(path, size=(10, 10), color=(255, 0, 0)):
@@ -55,6 +56,94 @@ def test_dataset_supports_augmentation_transform(tmp_path):
     assert isinstance(item["image"], Image.Image)
     assert item["image"].size == (8, 8)
     assert item["plate_number"] == "ABC-123"
+
+
+def test_dataset_resizes_when_patch_size_configured(tmp_path):
+    data_root = str(tmp_path)
+    train_dir = os.path.join(data_root, "train")
+    os.makedirs(train_dir)
+
+    img_name = "img_resize.png"
+    make_image(os.path.join(train_dir, img_name), size=(17, 17), color=(1, 2, 3))
+
+    with open(os.path.join(data_root, "train.csv"), "w",
+              newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["path", "label"])
+        writer.writerow([img_name, "X"])
+
+    ds = ANPRDataset(data_root, resize={"patch_size": 16, "mode": "bilinear"})
+
+    assert ds[0]["image"].size == (16, 16)
+
+
+def test_dataset_uses_model_resize_preset_for_vit(tmp_path):
+    data_root = str(tmp_path)
+    train_dir = os.path.join(data_root, "train")
+    os.makedirs(train_dir)
+
+    img_name = "img_model_preset.png"
+    make_image(os.path.join(train_dir, img_name), size=(17, 17), color=(4, 5, 6))
+
+    with open(os.path.join(data_root, "train.csv"), "w",
+              newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["path", "label"])
+        writer.writerow([img_name, "MODEL"])
+
+    ds = ANPRDataset(
+        data_root,
+        resize=get_model_template("vit_tiny_patch16_224").resize_config(),
+    )
+
+    image = ds[0]["image"]
+    assert image.size == (16, 16)
+    assert image.size[0] % 16 == 0
+    assert image.size[1] % 16 == 0
+
+
+def test_dataset_model_resize_preset_can_be_overridden(tmp_path):
+    data_root = str(tmp_path)
+    train_dir = os.path.join(data_root, "train")
+    os.makedirs(train_dir)
+
+    img_name = "img_model_override.png"
+    make_image(os.path.join(train_dir, img_name), size=(8, 8), color=(7, 8, 9))
+
+    with open(os.path.join(data_root, "train.csv"), "w",
+              newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["path", "label"])
+        writer.writerow([img_name, "OVERRIDE"])
+
+    ds = ANPRDataset(
+        data_root,
+        resize=get_model_template("vit_tiny_patch16_224").resize_config(),
+    )
+
+    assert ds[0]["image"].size == (16, 16)
+
+
+def test_dataset_rounds_explicit_size_to_patch_size(tmp_path):
+    data_root = str(tmp_path)
+    train_dir = os.path.join(data_root, "train")
+    os.makedirs(train_dir)
+
+    img_name = "img_patch_round.png"
+    make_image(os.path.join(train_dir, img_name), size=(22, 31), color=(11, 12, 13))
+
+    with open(os.path.join(data_root, "train.csv"), "w",
+              newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["path", "label"])
+        writer.writerow([img_name, "PATCH"])
+
+    ds = ANPRDataset(
+        data_root,
+        resize={"patch_size": 16, "mode": "bilinear"},
+    )
+
+    assert ds[0]["image"].size == (16, 32)
 
 
 def test_dataset_handles_header(tmp_path):
