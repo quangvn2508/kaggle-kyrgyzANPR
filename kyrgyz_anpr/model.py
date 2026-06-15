@@ -8,9 +8,6 @@ class BackboneTemplate:
     def create(cls, pretrained=False, **kwargs):
         raise NotImplementedError("create() must be implemented by subclasses")
 
-    def resize_config(self):
-        return None
-
 class Resnet18(BackboneTemplate):
     @classmethod
     def create(cls, pretrained=False, **kwargs):
@@ -26,9 +23,6 @@ class VitTiny(BackboneTemplate):
             dynamic_img_size=True,
             **kwargs,
         )
-
-    def resize_config(self):
-        return {"patch_size": 16, "mode": "bilinear"}
 
 
 def get_model_template(model_name) -> BackboneTemplate:
@@ -54,7 +48,6 @@ class VisionBackbone(nn.Module):
         model_name="resnet18",
         pretrained=False,
         in_chans=3,
-        img_size=None,
         features_only=False,
     ):
         super().__init__()
@@ -69,7 +62,6 @@ class VisionBackbone(nn.Module):
             self.backbone = Resnet18.create(
                 pretrained=pretrained,
                 in_chans=in_chans,
-                img_size=img_size,
                 num_classes=0,
                 features_only=features_only,
             )
@@ -77,7 +69,6 @@ class VisionBackbone(nn.Module):
             self.backbone = VitTiny.create(
                 pretrained=pretrained,
                 in_chans=in_chans,
-                img_size=img_size,
                 num_classes=0,
                 features_only=features_only,
             )
