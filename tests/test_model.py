@@ -2,7 +2,7 @@ import torch
 from PIL import Image
 from torchvision.transforms.functional import to_tensor
 
-from kyrgyz_anpr.model import VisionBackbone
+from kyrgyz_anpr.model import OCRModel, VisionBackbone
 
 
 def test_backbone_returns_feature_vector():
@@ -35,3 +35,13 @@ def test_vit_preprocessing_pads_non_divisible_input():
         features = model(x)
 
     assert features.shape[0] == 1
+
+def test_ocr_model_outputs_class_logits():
+    model = OCRModel(model_name="resnet18", pretrained=False, num_classes=10)
+
+    x = torch.randn(2, 3, 68, 288)
+    with torch.no_grad():
+        logits = model(x)
+
+    assert logits.shape == (2, 27, 10)
+
