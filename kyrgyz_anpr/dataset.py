@@ -2,10 +2,31 @@ import logging
 import os
 
 import pandas as pd
+import torch
+from charset import encode
 from PIL import Image
+from torchvision import transforms
 
 logger = logging.getLogger(__name__)
 
+def license_plate_collate_fn(batch):
+    images = []
+    sequences = []
+
+    for image, seq in batch:
+        images.append(image)
+        sequences.append(seq)
+
+    images = torch.stack(images, dim=0)
+
+    return images, sequences
+
+
+def _preprocess_license_plate(plate_number) -> torch.Tensor:
+    """Preprocess license plate number to a canonical format."""
+    plate_number = plate_number.upper().replace("<KG>", "KG")
+    encoded = encode(plate_number)
+    return torch.tensor(encoded, dtype=torch.long)
 
 class ANPRDataset:
     """Dataset that loads images and license plate numbers and enforces a
@@ -16,10 +37,12 @@ class ANPRDataset:
     torchvision transforms.
     """
 
-    def __init__(self, data_root, mode="train", transform=None, target_size=None, resample=Image.BILINEAR):
+    def __init__(self, data_root, mode="train", transform=None,
+                 target_size=None, resample=Image.BILINEAR):
         self.data_root = data_root
         self.mode = mode
         self.transform = transform
+        self.image_conversion = transforms.ToTensor()
         # target_size is (height, width) to match downstream model conventions
         self.target_size = target_size
         self.resample = resample
@@ -37,6 +60,7 @@ class ANPRDataset:
         for _, row in df.iterrows():
             filename = (row[path_col] or "").strip()
             plate_number = (row[label_col] or "").strip()
+            plate_number = _preprocess_license_plate(plate_number)
             if filename:
                 self.items.append((filename, plate_number))
 
@@ -55,7 +79,7 @@ class ANPRDataset:
     def __len__(self):
         return len(self.items)
 
-    def __getitem__(self, idx):
+    def __getitem__(self, idx) -> tuple[torch.Tensor, torch.Tensor]:
         if isinstance(idx, slice):
             return [self[i] for i in range(*idx.indices(len(self)))]
         filename, plate_number = self.items[idx]
@@ -71,4 +95,5 @@ class ANPRDataset:
 
         if self.transform:
             img = self.transform(img)
-        return {"image": img, "plate_number": plate_number, "filename": filename}
+        img = self.image_conversion(img)
+        return img, plate_number
