@@ -1,3 +1,6 @@
+import argparse
+import os
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -8,7 +11,7 @@ from kyrgyz_anpr.charset import VOCAB
 from kyrgyz_anpr.dataset import ANPRDataset, license_plate_collate_fn
 from kyrgyz_anpr.model import OCRModel
 
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 # ----------------------------
 # Assume these exist
@@ -43,7 +46,11 @@ def prepare_ctc_targets(license_plates):
 # One training epoch
 # ----------------------------
 def train_one_epoch(model, loader, optimizer):
+    if len(loader) == 0:
+        raise ValueError("Training loader is empty; provide at least one sample.")
+
     model.train()
+    model.to(DEVICE)
 
     total_loss = 0.0
 
@@ -137,21 +144,55 @@ def evaluate(model, loader):
 # ----------------------------
 # Full training script
 # ----------------------------
-def train(model, train_dataset, val_dataset, epochs=10):
+def _seed_everything(seed=42):
+    import random
+
+    random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+def save_checkpoint(model, optimizer, epoch, path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    torch.save(
+        {
+            "epoch": epoch,
+            "model_state_dict": model.state_dict(),
+            "optimizer_state_dict": optimizer.state_dict(),
+        },
+        path,
+    )
+
+
+def load_checkpoint(model, optimizer, path):
+    checkpoint = torch.load(path, map_location=DEVICE)
+    model.load_state_dict(checkpoint["model_state_dict"])
+    optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+    return checkpoint["epoch"]
+
+
+def train(model, train_dataset, val_dataset, epochs=10, seed=42, checkpoint_dir=None, resume_path=None):
+    _seed_everything(seed)
+    if not len(train_dataset):
+        raise ValueError("Training dataset is empty.")
+    if not len(val_dataset):
+        raise ValueError("Validation dataset is empty.")
+
     train_loader = DataLoader(
         train_dataset,
         batch_size=32,
         shuffle=True,
         num_workers=4,
-        collate_fn=license_plate_collate_fn
+        collate_fn=license_plate_collate_fn,
     )
 
     val_loader = DataLoader(
         val_dataset,
         batch_size=32,
-        shuffle=True,
+        shuffle=False,
         num_workers=4,
-        collate_fn=license_plate_collate_fn
+        collate_fn=license_plate_collate_fn,
     )
 
     optimizer = torch.optim.AdamW(
@@ -160,10 +201,15 @@ def train(model, train_dataset, val_dataset, epochs=10):
         weight_decay=1e-4,
     )
 
+    best_val_loss = float("inf")
+    start_epoch = 0
+    if resume_path and os.path.exists(resume_path):
+        start_epoch = load_checkpoint(model, optimizer, resume_path)
+
     model.to(DEVICE)
 
-    for epoch in range(epochs):
-        print(f"\nEpoch {epoch+1}/{epochs}")
+    for epoch in range(start_epoch, epochs):
+        print(f"\nEpoch {epoch + 1}/{epochs}")
 
         train_loss = train_one_epoch(
             model,
@@ -176,18 +222,44 @@ def train(model, train_dataset, val_dataset, epochs=10):
             val_loader,
         )
 
+        if checkpoint_dir is not None:
+            os.makedirs(checkpoint_dir, exist_ok=True)
+            checkpoint_path = os.path.join(checkpoint_dir, f"epoch_{epoch + 1}.pt")
+            save_checkpoint(model, optimizer, epoch + 1, checkpoint_path)
+            if val_loss < best_val_loss:
+                best_val_loss = val_loss
+                best_path = os.path.join(checkpoint_dir, "best.pt")
+                save_checkpoint(model, optimizer, epoch + 1, best_path)
+
         print(f"Train Loss: {train_loss:.4f}")
         print(f"Val Loss:   {val_loss:.4f}")
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Train the Kyrgyz ANPR OCR model.")
+    parser.add_argument("--data-root", required=True, help="Dataset root with train.csv and train/ images.")
+    parser.add_argument("--epochs", type=int, default=10, help="Number of epochs to train.")
+    parser.add_argument("--seed", type=int, default=42, help="Deterministic seed.")
+    parser.add_argument("--checkpoint-dir", default="checkpoints", help="Directory for training checkpoints.")
+    parser.add_argument("--resume", default=None, help="Checkpoint path to resume from.")
+    parser.add_argument("--model-name", default="resnet18", help="Backbone model to use.")
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
+    args = parse_args()
+    _seed_everything(args.seed)
     model = OCRModel(
-        model_name="resnet18",
+        model_name=args.model_name,
         pretrained=True,
-        num_classes=len(VOCAB) + 1)
+        num_classes=len(VOCAB) + 1,
+    )
 
-
-    dataset = ANPRDataset(data_root="/mnt/d/WSL/", transform=VisionAugmentation(), target_size=(64, 288))
+    dataset = ANPRDataset(
+        data_root=args.data_root,
+        transform=VisionAugmentation(),
+        target_size=(64, 288),
+    )
     train_dataset, val_dataset = random_split(dataset, [0.8, 0.2])
 
-    train(model, train_dataset, val_dataset)
+    train(model, train_dataset, val_dataset, epochs=args.epochs, seed=args.seed, checkpoint_dir=args.checkpoint_dir, resume_path=args.resume)

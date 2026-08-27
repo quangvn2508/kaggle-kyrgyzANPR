@@ -2,6 +2,8 @@ import timm
 import torch
 from torch import nn
 
+from .charset import VOCAB
+
 
 class BackboneTemplate:
     @classmethod
@@ -58,6 +60,15 @@ class VisionBackbone(nn.Module):
             )
 
         self.model_name = model_name
+        self.register_buffer(
+            "image_mean",
+            torch.tensor([0.485, 0.456, 0.406], dtype=torch.float32).view(1, 3, 1, 1),
+        )
+        self.register_buffer(
+            "image_std",
+            torch.tensor([0.229, 0.224, 0.225], dtype=torch.float32).view(1, 3, 1, 1),
+        )
+
         if model_name == "resnet18":
             self.backbone = Resnet18.create(
                 pretrained=pretrained,
@@ -73,10 +84,11 @@ class VisionBackbone(nn.Module):
                 features_only=features_only,
             )
 
-
     def forward(self, x):
         if not isinstance(x, torch.Tensor):
             raise TypeError("Expected x to be a torch.Tensor")
+        x = x.float()
+        x = (x - self.image_mean.to(x.device)) / self.image_std.to(x.device)
         return self.backbone(x)
 
     @classmethod
@@ -99,11 +111,13 @@ class OCRModel(nn.Module):
         in_chans=3,
         img_size=(64, 288),
         hidden_size=64,
-        num_classes=37,
+        num_classes=None,
     ):
         super().__init__()
         self.img_size = img_size
         self.hidden_size = hidden_size
+        if num_classes is None:
+            num_classes = len(VOCAB) + 1
         self.num_classes = num_classes
 
         self.backbone = VisionBackbone(
@@ -152,8 +166,8 @@ class OCRModel(nn.Module):
         if isinstance(features, (list, tuple)):
             features = features[-1]
 
-        # Flatten spatial dimensions and create sequence
-        sequence = features.flatten(2).transpose(1, 2)  # (batch, seq_len, feature_dim)
+        # Use image width as the CTC time axis and aggregate the feature-map height.
+        sequence = features.mean(dim=2).permute(0, 2, 1)  # (batch, seq_len, feature_dim)
 
         # BiLSTM processes the sequence
         lstm_out, _ = self.bilstm(sequence)  # (batch, seq_len, hidden_size * 2)

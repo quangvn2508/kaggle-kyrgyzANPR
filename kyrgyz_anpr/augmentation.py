@@ -13,15 +13,17 @@ class VisionAugmentation:
         brightness=0.1,
         contrast=0.1,
         saturation=0.1,
+        flip_left_right=False,
     ):
         self.p = p
         self.rotation_degrees = rotation_degrees
         self.brightness = brightness
         self.contrast = contrast
         self.saturation = saturation
+        self.flip_left_right = flip_left_right
 
     def __call__(self, image):
-        if random.random() < self.p:
+        if self.flip_left_right and random.random() < self.p:
             image = image.transpose(Image.FLIP_LEFT_RIGHT)
 
         if random.random() < self.p:
