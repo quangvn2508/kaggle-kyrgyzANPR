@@ -302,6 +302,10 @@ def train(
             val_loader,
         )
         scheduler.step(val_loss)
+        checkpoint_metadata = {
+            **metadata,
+            "metrics": {"train_loss": train_loss, "val_loss": val_loss},
+        }
         if writer is not None:
             writer.add_scalar("loss/train", train_loss, epoch + 1)
             writer.add_scalar("loss/validation", val_loss, epoch + 1)
@@ -317,7 +321,7 @@ def train(
                 checkpoint_path,
                 scheduler=scheduler,
                 best_val_loss=best_val_loss,
-                metadata=metadata,
+                metadata=checkpoint_metadata,
             )
             if val_loss < best_val_loss:
                 best_val_loss = val_loss
@@ -329,7 +333,7 @@ def train(
                     best_path,
                     scheduler=scheduler,
                     best_val_loss=best_val_loss,
-                    metadata=metadata,
+                    metadata=checkpoint_metadata,
                 )
 
         print(f"Train Loss: {train_loss:.4f}")
