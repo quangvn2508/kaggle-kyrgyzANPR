@@ -7,6 +7,7 @@ from kyrgyz_anpr.config import load_experiment_config
 from kyrgyz_anpr.model import OCRModel, VisionBackbone
 from kyrgyz_anpr.train import (
     build_run_metadata,
+    evaluate,
     evaluate_predictions,
     load_checkpoint,
     save_checkpoint,
@@ -106,6 +107,31 @@ def test_evaluation_metrics_are_reported():
     assert metrics["exact_accuracy"] == 0.5
     assert metrics["character_accuracy"] > 0
     assert metrics["character_error_rate"] >= 0
+
+
+def test_evaluate_can_return_loss_and_decoding_metrics():
+    class FixedModel(torch.nn.Module):
+        def forward(self, images):
+            logits = torch.full((images.shape[0], 4, len(VOCAB) + 1), -10.0)
+            logits[:, 0, 1] = 10.0
+            logits[:, 1, 1] = 10.0
+            logits[:, 2, 0] = 10.0
+            logits[:, 3, 2] = 10.0
+            return logits
+
+    loader = [
+        (
+            torch.zeros(1, 3, 64, 288),
+            [[1, 2]],
+        )
+    ]
+
+    metrics = evaluate(FixedModel(), loader, return_metrics=True)
+
+    assert torch.isfinite(torch.tensor(metrics["loss"]))
+    assert metrics["exact_accuracy"] == 1.0
+    assert metrics["character_accuracy"] == 1.0
+    assert metrics["character_error_rate"] == 0.0
 
 
 def test_named_experiment_config_is_loaded():

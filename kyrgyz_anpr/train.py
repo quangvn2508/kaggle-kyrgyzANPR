@@ -9,6 +9,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, random_split
+from tqdm import tqdm
 
 from kyrgyz_anpr.augmentation import VisionAugmentation
 from kyrgyz_anpr.charset import VOCAB, decode
@@ -59,7 +60,8 @@ def train_one_epoch(model, loader, optimizer):
 
     total_loss = 0.0
 
-    for batch_idx, batch in enumerate(loader):
+    progress = tqdm(loader, desc="Training", leave=False, dynamic_ncols=True)
+    for batch in progress:
         images, license_plates = batch
         images = images.to(DEVICE)
 
@@ -96,12 +98,7 @@ def train_one_epoch(model, loader, optimizer):
         optimizer.step()
 
         total_loss += loss.item()
-
-        if batch_idx % 20 == 0:
-            print(
-                f"Batch {batch_idx} | "
-                f"Loss: {loss.item():.4f}"
-            )
+        progress.set_postfix(loss=f"{loss.item():.4f}")
 
     return total_loss / len(loader)
 
@@ -110,12 +107,15 @@ def train_one_epoch(model, loader, optimizer):
 # Validation loop
 # ----------------------------
 @torch.no_grad()
-def evaluate(model, loader):
+def evaluate(model, loader, return_metrics=False):
     model.eval()
 
     total_loss = 0.0
+    predictions = []
+    target_texts = []
 
-    for images, license_plates in loader:
+    progress = tqdm(loader, desc="Validation", leave=False, dynamic_ncols=True)
+    for images, license_plates in progress:
         images = images.to(DEVICE)
 
         logits = model(images)
@@ -132,18 +132,32 @@ def evaluate(model, loader):
             device=DEVICE,
         )
 
-        targets, targets_length = prepare_ctc_targets(license_plates)
+        target_indices, targets_length = prepare_ctc_targets(license_plates)
 
         loss = ctc_loss_fn(
             log_probs,
-            targets,
+            target_indices,
             input_lengths,
             targets_length,
         )
 
         total_loss += loss.item()
+        if return_metrics:
+            batch_predictions = greedy_decode(logits)
+            if isinstance(batch_predictions, str):
+                batch_predictions = [batch_predictions]
+            predictions.extend(batch_predictions)
+            target_texts.extend(decode(plate) for plate in license_plates)
+            progress.set_postfix(loss=f"{loss.item():.4f}")
 
-    return total_loss / len(loader)
+    average_loss = total_loss / len(loader)
+    if not return_metrics:
+        return average_loss
+
+    return {
+        "loss": average_loss,
+        **evaluate_predictions(predictions, target_texts),
+    }
 
 
 # ----------------------------
@@ -302,18 +316,41 @@ def train(
             optimizer,
         )
 
-        val_loss = evaluate(
+        validation_metrics = evaluate(
             model,
             val_loader,
+            return_metrics=True,
         )
+        val_loss = validation_metrics["loss"]
         scheduler.step(val_loss)
         checkpoint_metadata = {
             **metadata,
-            "metrics": {"train_loss": train_loss, "val_loss": val_loss},
+            "metrics": {
+                "train_loss": train_loss,
+                "val_loss": val_loss,
+                "val_exact_accuracy": validation_metrics["exact_accuracy"],
+                "val_character_accuracy": validation_metrics["character_accuracy"],
+                "val_character_error_rate": validation_metrics["character_error_rate"],
+            },
         }
         if writer is not None:
             writer.add_scalar("loss/train", train_loss, epoch + 1)
             writer.add_scalar("loss/validation", val_loss, epoch + 1)
+            writer.add_scalar(
+                "metrics/validation_exact_accuracy",
+                validation_metrics["exact_accuracy"],
+                epoch + 1,
+            )
+            writer.add_scalar(
+                "metrics/validation_character_accuracy",
+                validation_metrics["character_accuracy"],
+                epoch + 1,
+            )
+            writer.add_scalar(
+                "metrics/validation_character_error_rate",
+                validation_metrics["character_error_rate"],
+                epoch + 1,
+            )
             writer.add_scalar("learning_rate", optimizer.param_groups[0]["lr"], epoch + 1)
 
         if checkpoint_dir is not None:
@@ -343,6 +380,11 @@ def train(
 
         print(f"Train Loss: {train_loss:.4f}")
         print(f"Val Loss:   {val_loss:.4f}")
+        print(
+            f"Val Exact:  {validation_metrics['exact_accuracy']:.4f} | "
+            f"Val Char: {validation_metrics['character_accuracy']:.4f} | "
+            f"Val CER: {validation_metrics['character_error_rate']:.4f}"
+        )
 
     if writer is not None:
         writer.close()
