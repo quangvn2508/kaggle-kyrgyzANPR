@@ -5,7 +5,8 @@ import torch
 from PIL import Image
 
 from kyrgyz_anpr.augmentation import VisionAugmentation
-from kyrgyz_anpr.dataset import ANPRDataset
+from kyrgyz_anpr.charset import VOCAB
+from kyrgyz_anpr.dataset import ANPRDataset, normalize_plate_label
 
 
 def make_image(path, size=(10, 10), color=(255, 0, 0)):
@@ -93,3 +94,8 @@ def test_dataset_handles_header(tmp_path):
     ds = ANPRDataset(data_root)
     assert len(ds) == 1
     assert ds[0][1].tolist() == [2, 3, 4]
+
+
+def test_normalize_plate_label_uses_canonical_dataset_schema():
+    assert normalize_plate_label("  <kg>ab-12  ") == "KGAB12"
+    assert VOCAB == "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"

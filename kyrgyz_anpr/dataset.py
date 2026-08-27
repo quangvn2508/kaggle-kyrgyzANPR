@@ -6,9 +6,35 @@ import torch
 from PIL import Image
 from torchvision import transforms
 
-from .charset import encode
+from .charset import VOCAB, encode
 
 logger = logging.getLogger(__name__)
+
+DATASET_SCHEMA = {
+    "columns": ["path", "label"],
+    "directory_layout": "data_root/train/<relative_image_path>",
+    "label_format": "uppercase, normalized license-plate text",
+    "supported_characters": VOCAB,
+}
+
+
+def normalize_plate_label(plate_number: str) -> str:
+    """Canonicalize plate labels for the model's expected vocabulary.
+
+    Rules:
+    - trim leading/trailing whitespace
+    - uppercase all characters
+    - replace the ``<KG>`` marker with ``KG``
+    - drop whitespace and punctuation unsupported by the OCR vocabulary
+    - keep only the digits and uppercase letters defined in ``kyrgyz_anpr.charset``
+    """
+    if plate_number is None:
+        return ""
+
+    normalized = plate_number.strip().upper().replace("<KG>", "KG")
+    normalized = "".join(ch for ch in normalized if ch in VOCAB)
+    return normalized
+
 
 def license_plate_collate_fn(batch):
     images = []
@@ -25,8 +51,8 @@ def license_plate_collate_fn(batch):
 
 def _preprocess_license_plate(plate_number) -> torch.Tensor:
     """Preprocess license plate number to a canonical format."""
-    plate_number = plate_number.upper().replace("<KG>", "KG")
-    encoded = encode(plate_number)
+    normalized = normalize_plate_label(plate_number)
+    encoded = encode(normalized)
     return torch.tensor(encoded, dtype=torch.long)
 
 class ANPRDataset:
