@@ -1,11 +1,11 @@
 import csv
 import os
 
+import torch
 from PIL import Image
 
 from kyrgyz_anpr.augmentation import VisionAugmentation
 from kyrgyz_anpr.dataset import ANPRDataset
-from kyrgyz_anpr.model import get_model_template
 
 
 def make_image(path, size=(10, 10), color=(255, 0, 0)):
@@ -13,7 +13,7 @@ def make_image(path, size=(10, 10), color=(255, 0, 0)):
     img.save(path)
 
 
-def test_dataset_loads_image_and_text(tmp_path):
+def test_dataset_loads_image_and_encoded_text(tmp_path):
     data_root = str(tmp_path)
     train_dir = os.path.join(data_root, "train")
     os.makedirs(train_dir)
@@ -26,14 +26,14 @@ def test_dataset_loads_image_and_text(tmp_path):
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["path", "label"])
-        writer.writerow([img_name, "Hello world"])
+        writer.writerow([img_name, "ABC123"])
 
     ds = ANPRDataset(data_root)
     assert len(ds) == 1
-    item = ds[0]
-    assert item["filename"] == img_name
-    assert isinstance(item["image"], Image.Image)
-    assert item["plate_number"] == "Hello world"
+    image, plate_number = ds[0]
+    assert isinstance(image, torch.Tensor)
+    assert image.shape == (3, 10, 10)
+    assert plate_number.tolist() == [11, 12, 13, 2, 3, 4]
 
 
 def test_dataset_supports_augmentation_transform(tmp_path):
@@ -48,14 +48,14 @@ def test_dataset_supports_augmentation_transform(tmp_path):
             newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["path", "label"])
-        writer.writerow([img_name, "ABC-123"])
+        writer.writerow([img_name, "ABC123"])
 
     ds = ANPRDataset(data_root, transform=VisionAugmentation())
 
-    item = ds[0]
-    assert isinstance(item["image"], Image.Image)
-    assert item["image"].size == (8, 8)
-    assert item["plate_number"] == "ABC-123"
+    image, plate_number = ds[0]
+    assert isinstance(image, torch.Tensor)
+    assert image.shape == (3, 8, 8)
+    assert plate_number.tolist() == [11, 12, 13, 2, 3, 4]
 
 
 def test_dataset_resizes_when_patch_size_configured(tmp_path):
@@ -74,7 +74,7 @@ def test_dataset_resizes_when_patch_size_configured(tmp_path):
 
     ds = ANPRDataset(data_root, target_size=(64, 288))
 
-    assert ds[0]["image"].size == (288, 64)
+    assert ds[0][0].shape == (3, 64, 288)
 
 
 def test_dataset_handles_header(tmp_path):
@@ -92,4 +92,4 @@ def test_dataset_handles_header(tmp_path):
 
     ds = ANPRDataset(data_root)
     assert len(ds) == 1
-    assert ds[0]["plate_number"] == "123"
+    assert ds[0][1].tolist() == [2, 3, 4]

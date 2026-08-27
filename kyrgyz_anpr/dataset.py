@@ -3,9 +3,10 @@ import os
 
 import pandas as pd
 import torch
-from charset import encode
 from PIL import Image
 from torchvision import transforms
+
+from .charset import encode
 
 logger = logging.getLogger(__name__)
 
