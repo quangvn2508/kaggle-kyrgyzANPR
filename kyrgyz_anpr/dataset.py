@@ -1,9 +1,11 @@
 import logging
 import os
+import random
+from collections import defaultdict
 
 import pandas as pd
 import torch
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 from torchvision import transforms
 
 from .charset import VOCAB, encode
@@ -34,6 +36,228 @@ def normalize_plate_label(plate_number: str) -> str:
     normalized = plate_number.strip().upper().replace("<KG>", "KG")
     normalized = "".join(ch for ch in normalized if ch in VOCAB)
     return normalized
+
+
+def validate_dataset(data_root, csv_path=None, max_label_length=32):
+    """Validate a dataset root and return a structured report."""
+    data_root = os.fspath(data_root)
+    csv_path = os.fspath(csv_path) if csv_path else os.path.join(data_root, "train.csv")
+    issues = _empty_validation_issues()
+
+    if not os.path.exists(csv_path):
+        issues["missing_csv"].append(f"CSV not found: {csv_path}")
+        return _dataset_validation_result(issues)
+
+    df = _load_dataset_dataframe(csv_path, issues)
+    if df is None:
+        return _dataset_validation_result(issues)
+
+    _collect_missing_columns(df, issues)
+    rows, path_counts, sample_counts = _scan_dataset_rows(df, data_root, issues, max_label_length)
+    _collect_duplicate_records(path_counts, sample_counts, issues)
+
+    return _dataset_validation_result(issues, rows)
+
+
+def _empty_validation_issues():
+    return {
+        "missing_csv": [],
+        "missing_columns": [],
+        "malformed_rows": [],
+        "missing_images": [],
+        "unreadable_images": [],
+        "empty_labels": [],
+        "unsupported_characters": [],
+        "duplicate_paths": [],
+        "duplicate_samples": [],
+        "label_too_long": [],
+    }
+
+
+def _load_dataset_dataframe(csv_path, issues):
+    try:
+        return pd.read_csv(csv_path, dtype=str, keep_default_na=False, header=0)
+    except Exception as exc:  # pragma: no cover - exercised by real CSV errors
+        issues["malformed_rows"].append(str(exc))
+        return None
+
+
+def _collect_missing_columns(df, issues):
+    missing_columns = [column for column in ("path", "label") if column not in df.columns]
+    if missing_columns:
+        issues["missing_columns"].extend(missing_columns)
+
+
+def _scan_dataset_rows(df, data_root, issues, max_label_length):
+    rows = []
+    path_counts = defaultdict(int)
+    sample_counts = defaultdict(int)
+
+    for row_index, row in df.iterrows():
+        path, label = _row_to_path_and_label(row, row_index)
+        if path is None:
+            issues["malformed_rows"].append(f"row_{row_index + 2}: invalid row")
+            continue
+        if not path:
+            issues["malformed_rows"].append(f"row_{row_index + 2}: empty path")
+            continue
+
+        path_counts[path] += 1
+        raw_label = (label or "").strip()
+        normalized_label = normalize_plate_label(raw_label)
+        sample_counts[(path, normalized_label)] += 1
+
+        _record_label_issues(issues, row_index, path, raw_label)
+        if len(normalized_label) > max_label_length:
+            issues["label_too_long"].append(f"row_{row_index + 2}: {path} ({len(normalized_label)})")
+
+        image_path = _dataset_image_path(data_root, path)
+        if image_path is None:
+            issues["missing_images"].append(f"row_{row_index + 2}: {path}")
+            continue
+        if not _is_valid_image(image_path):
+            issues["unreadable_images"].append(f"row_{row_index + 2}: {path}")
+            continue
+
+        rows.append({"path": path, "label": normalized_label})
+
+    return rows, path_counts, sample_counts
+
+
+def _collect_duplicate_records(path_counts, sample_counts, issues):
+    for path, count in path_counts.items():
+        if count > 1:
+            issues["duplicate_paths"].append(path)
+
+    for (path, label), count in sample_counts.items():
+        if count > 1:
+            issues["duplicate_samples"].append(f"{path} -> {label}")
+
+
+def _dataset_validation_result(issues, rows=None):
+    issues_map = {key: sorted(value) for key, value in issues.items()}
+    return {
+        "has_errors": any(value for value in issues_map.values()),
+        "issues": sorted(k for k, v in issues_map.items() if v),
+        "rows": rows or [],
+    }
+
+
+def _row_to_path_and_label(row, row_index):
+    try:
+        path = str(row.get("path", "") or "").strip()
+        label = str(row.get("label", "") or "").strip()
+    except Exception:  # pragma: no cover - row conversion errors are rare
+        return None, None
+    return path, label
+
+
+def _record_label_issues(issues, row_index, path, raw_label):
+    if not raw_label:
+        issues["empty_labels"].append(f"row_{row_index + 2}: {path}")
+        return
+
+    unsupported = sorted({ch for ch in raw_label.upper().replace("<KG>", "KG") if ch not in VOCAB and not ch.isspace()})
+    if unsupported:
+        issues["unsupported_characters"].append(
+            f"row_{row_index + 2}: {path} -> {raw_label!r} (unsupported={''.join(unsupported)})"
+        )
+
+
+def _dataset_image_path(data_root, path):
+    image_path = os.path.join(data_root, "train", path)
+    if os.path.exists(image_path):
+        return image_path
+    fallback = os.path.join(data_root, path)
+    if os.path.exists(fallback):
+        return fallback
+    return None
+
+
+def _is_valid_image(image_path):
+    try:
+        with Image.open(image_path) as image:
+            image.verify()
+    except (FileNotFoundError, OSError, UnidentifiedImageError, ValueError):
+        return False
+    return True
+
+
+def _partition_indices(items, ratios, seed):
+    rng = random.Random(seed)
+    shuffled = list(items)
+    rng.shuffle(shuffled)
+
+    total = len(shuffled)
+    if total == 0:
+        return {"train": [], "val": [], "test": []}
+
+    val_count = round(total * ratios["val"])
+    test_count = round(total * ratios["test"])
+    train_count = total - val_count - test_count
+
+    if train_count < 0:
+        train_count = 0
+        val_count = max(0, total - test_count)
+    if val_count + test_count > total:
+        excess = val_count + test_count - total
+        val_count = max(0, val_count - excess)
+
+    train = shuffled[:train_count]
+    val = shuffled[train_count:train_count + val_count]
+    test = shuffled[train_count + val_count:train_count + val_count + test_count]
+    if len(train) + len(val) + len(test) < total:
+        remaining = shuffled[len(train) + len(val) + len(test):]
+        test.extend(remaining)
+
+    return {"train": train, "val": val, "test": test}
+
+
+def generate_split_manifest(data_root, seed=42, val_ratio=0.2, test_ratio=0.2, group_by=None):
+    """Generate deterministic train/validation/test assignments.
+
+    If a stable grouping column is present, rows are shuffled by group to avoid
+    leakage across related examples. Otherwise, samples are shuffled at the row
+    level.
+    """
+    csv_path = os.path.join(data_root, "train.csv")
+    if not os.path.exists(csv_path):
+        raise FileNotFoundError(f"CSV not found: {csv_path}")
+
+    df = pd.read_csv(csv_path, dtype=str, keep_default_na=False, header=0)
+    required_columns = ["path", "label"]
+    missing = [column for column in required_columns if column not in df.columns]
+    if missing:
+        raise ValueError(f"Dataset CSV missing required columns: {missing}")
+
+    rows = []
+    for _, row in df.iterrows():
+        path = str(row.get("path", "") or "").strip()
+        label = normalize_plate_label(row.get("label", ""))
+        if not path or not label:
+            continue
+        rows.append({"path": path, "label": label, "group": row.get(group_by, "") if group_by else ""})
+
+    if not rows:
+        return {"train": [], "val": [], "test": []}
+
+    if group_by and group_by in df.columns:
+        groups = defaultdict(list)
+        for row in rows:
+            groups[row["group"]].append(row)
+        partitions = []
+        for items in groups.values():
+            partitions.extend(_partition_indices(items, {"val": val_ratio, "test": test_ratio}, seed))
+        train = []
+        val = []
+        test = []
+        for partition in partitions:
+            train.extend(partition["train"])
+            val.extend(partition["val"])
+            test.extend(partition["test"])
+        return {"train": train, "val": val, "test": test}
+
+    return _partition_indices(rows, {"val": val_ratio, "test": test_ratio}, seed)
 
 
 def license_plate_collate_fn(batch):

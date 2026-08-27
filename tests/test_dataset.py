@@ -6,7 +6,12 @@ from PIL import Image
 
 from kyrgyz_anpr.augmentation import VisionAugmentation
 from kyrgyz_anpr.charset import VOCAB
-from kyrgyz_anpr.dataset import ANPRDataset, normalize_plate_label
+from kyrgyz_anpr.dataset import (
+    ANPRDataset,
+    generate_split_manifest,
+    normalize_plate_label,
+    validate_dataset,
+)
 
 
 def make_image(path, size=(10, 10), color=(255, 0, 0)):
@@ -99,3 +104,57 @@ def test_dataset_handles_header(tmp_path):
 def test_normalize_plate_label_uses_canonical_dataset_schema():
     assert normalize_plate_label("  <kg>ab-12  ") == "KGAB12"
     assert VOCAB == "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def test_validate_dataset_detects_bad_rows_and_duplicates(tmp_path):
+    data_root = tmp_path
+    train_dir = data_root / "train"
+    train_dir.mkdir()
+
+    good = train_dir / "good.png"
+    good.write_bytes(b"fakeimage")
+    (train_dir / "dup.png").write_bytes(b"fakeimage")
+
+    csv_path = data_root / "train.csv"
+    csv_path.write_text(
+        "path,label\n"
+        "good.png,ABC123\n"
+        "dup.png,ABC123\n"
+        "missing.png,XYZ999\n"
+        "bad.png,AB!C\n"
+        "empty.png,\n"
+        "dup.png,ABC123\n",
+        encoding="utf-8",
+    )
+
+    result = validate_dataset(str(data_root), max_label_length=10)
+    assert result["has_errors"] is True
+    assert "duplicate_samples" in result["issues"]
+    assert "unsupported_characters" in result["issues"]
+    assert "empty_labels" in result["issues"]
+    assert "missing_images" in result["issues"]
+
+
+def test_generate_split_manifest_is_deterministic(tmp_path):
+    data_root = tmp_path
+    train_dir = data_root / "train"
+    train_dir.mkdir()
+
+    for name in ["a.png", "b.png", "c.png", "d.png"]:
+        (train_dir / name).write_bytes(b"fakeimage")
+
+    csv_path = data_root / "train.csv"
+    csv_path.write_text(
+        "path,label\n"
+        "a.png,AB12\n"
+        "b.png,CD34\n"
+        "c.png,EF56\n"
+        "d.png,GH78\n",
+        encoding="utf-8",
+    )
+
+    manifest = generate_split_manifest(str(data_root), seed=7, val_ratio=0.25, test_ratio=0.25)
+    assert set(manifest.keys()) == {"train", "val", "test"}
+    assert sum(len(v) for v in manifest.values()) == 4
+    assert manifest["train"] != manifest["val"]
+    assert manifest["train"] != manifest["test"]
