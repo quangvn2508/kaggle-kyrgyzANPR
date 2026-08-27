@@ -180,6 +180,8 @@ def build_run_metadata(model, seed=42, dataset_version=None, config=None):
         "model": {
             "class": model.__class__.__name__,
             "model_name": getattr(model, "model_name", None),
+            "img_size": list(getattr(model, "img_size", (64, 288))),
+            "hidden_size": getattr(model, "hidden_size", None),
             "num_classes": getattr(model, "num_classes", None),
         },
         "vocabulary": VOCAB,
@@ -367,7 +369,7 @@ def evaluate_dataset(model, loader):
 
             for prediction, plate in zip(batch_predictions, plates):
                 predictions.append(prediction)
-                targets.append("".join(chr(0) for _ in plate))
+                targets.append(decode(plate))
 
     metrics = evaluate_predictions(predictions, targets)
     return {"predictions": predictions, "targets": targets, **metrics}

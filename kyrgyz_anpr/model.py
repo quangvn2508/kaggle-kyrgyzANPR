@@ -116,6 +116,7 @@ class OCRModel(nn.Module):
         super().__init__()
         self.img_size = img_size
         self.hidden_size = hidden_size
+        self.model_name = model_name
         if num_classes is None:
             num_classes = len(VOCAB) + 1
         self.num_classes = num_classes

@@ -67,3 +67,42 @@ Each dataset sample is a tuple `(image, plate_number)`, where `image` is a
 - This project now uses `pyproject.toml` (PEP 621) for packaging metadata.
 - Run the tests with `uv run pytest`.
 - Run linting with `uv run ruff check .`.
+
+## Training artifacts and inference
+
+Training checkpoints contain model configuration, vocabulary, preprocessing,
+seed, dataset version, Git commit, runtime, optimizer, scheduler, and metrics
+metadata. Keep promoted checkpoints under an immutable release name such as
+`artifacts/models/kyrgyz-anpr-<version>.pt`; generated `checkpoints/`, `runs/`,
+and `artifacts/` directories are ignored by Git.
+
+Enable local TensorBoard logging with the tracking extra and `log_dir` in the
+training API:
+
+```bash
+uv sync --extra tracking
+tensorboard --logdir runs
+```
+
+Run inference on one or more images:
+
+```bash
+uv run python -m kyrgyz_anpr.inference \
+	--checkpoint artifacts/models/kyrgyz-anpr-v1.pt \
+	--image plate.jpg another-plate.png
+```
+
+Export a checkpoint to TorchScript and benchmark the production inference path:
+
+```bash
+uv run python -m kyrgyz_anpr.export --checkpoint model.pt --output model.ts
+uv run python -m kyrgyz_anpr.benchmark --checkpoint model.pt --image plate.jpg
+```
+
+The same inference CLI can run in a container after building the image:
+
+```bash
+docker build -t kyrgyz-anpr .
+docker run --rm -v "$PWD:/data" kyrgyz-anpr \
+	--checkpoint /data/model.pt --image /data/plate.jpg
+```
