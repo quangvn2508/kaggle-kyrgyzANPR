@@ -442,44 +442,23 @@ def evaluate_predictions(predictions, targets):
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Train or evaluate the Kyrgyz ANPR OCR model.")
-    parser.add_argument("--config", default="config.yaml", help="YAML experiment configuration file.")
-    parser.add_argument("--experiment", default="baseline", help="Experiment name from the YAML file.")
-    parser.add_argument("--mode", choices=("train", "eval"), default=None, help="Execution mode.")
-    parser.add_argument("--data-root", default=None, help="Dataset root with train.csv and train/ images.")
-    parser.add_argument("--epochs", type=int, default=None, help="Number of epochs to train.")
-    parser.add_argument("--seed", type=int, default=None, help="Deterministic seed.")
-    parser.add_argument("--checkpoint-dir", default=None, help="Directory for training checkpoints.")
+    parser.add_argument("--config", required=True, help="YAML configuration for one experiment.")
     parser.add_argument("--resume", default=None, help="Checkpoint path to resume from.")
-    parser.add_argument("--model-name", default=None, help="Backbone model to use.")
     parser.add_argument("--checkpoint", default=None, help="Checkpoint path for evaluation mode.")
-    parser.add_argument("--batch-size", type=int, default=None)
-    parser.add_argument("--workers", type=int, default=None)
-    parser.add_argument("--learning-rate", type=float, default=None)
-    parser.add_argument("--weight-decay", type=float, default=None)
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = parse_args()
-    config = load_experiment_config(args.config, args.experiment)
-    overrides = {
-        key: value
-        for key, value in {
-            "mode": args.mode,
-            "data_root": args.data_root,
-            "epochs": args.epochs,
-            "seed": args.seed,
-            "checkpoint_dir": args.checkpoint_dir,
-            "model_name": args.model_name,
-            "batch_size": args.batch_size,
-            "workers": args.workers,
-            "learning_rate": args.learning_rate,
-            "weight_decay": args.weight_decay,
-        }.items()
-        if value is not None
-    }
-    config.update(overrides)
-    required = ("data_root", "epochs", "seed", "checkpoint_dir", "model_name")
+    config = load_experiment_config(args.config)
+    required = (
+        "mode",
+        "data_root",
+        "epochs",
+        "seed",
+        "checkpoint_dir",
+        "model_name",
+    )
     missing = [key for key in required if key not in config]
     if missing:
         raise ValueError(f"Missing required configuration values: {', '.join(missing)}")

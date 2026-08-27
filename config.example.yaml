@@ -1,0 +1,19 @@
+# Copy this file to an experiment directory before editing and training:
+#   mkdir -p experiments/my_experiment
+#   cp config.example.yaml experiments/my_experiment/config.yaml
+
+mode: train
+data_root: ./data
+dataset_version: local-v1
+model_name: resnet18
+pretrained: true
+target_size: [64, 288]
+hidden_size: 64
+batch_size: 32
+workers: 4
+epochs: 10
+seed: 42
+learning_rate: 0.0003
+weight_decay: 0.0001
+checkpoint_dir: ./checkpoints
+log_dir: ./runs

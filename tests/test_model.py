@@ -109,10 +109,22 @@ def test_evaluation_metrics_are_reported():
 
 
 def test_named_experiment_config_is_loaded():
-    config = load_experiment_config("config.yaml", "cpu_smoke")
-    assert config["experiment"] == "cpu_smoke"
-    assert config["workers"] == 0
-    assert config["pretrained"] is False
+    config = load_experiment_config("config.example.yaml")
+    assert config["model_name"] == "resnet18"
+    assert config["workers"] == 4
+    assert config["pretrained"] is True
+
+
+def test_multi_experiment_config_is_rejected(tmp_path):
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text("experiments:\n  baseline:\n    epochs: 1\n", encoding="utf-8")
+
+    try:
+        load_experiment_config(config_path)
+    except ValueError as exc:
+        assert "one experiment" in str(exc)
+    else:
+        raise AssertionError("Expected multi-experiment config to be rejected")
 
 
 def test_checkpoint_round_trip_preserves_training_state_and_metadata(tmp_path):
