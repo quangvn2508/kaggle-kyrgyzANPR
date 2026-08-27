@@ -2,9 +2,9 @@ import torch
 from PIL import Image
 from torchvision.transforms.functional import to_tensor
 
-from kyrgyz_anpr.charset import VOCAB
+from kyrgyz_anpr.charset import VOCAB, decode
 from kyrgyz_anpr.model import OCRModel, VisionBackbone
-from kyrgyz_anpr.train import train_one_epoch
+from kyrgyz_anpr.train import evaluate_predictions, train_one_epoch
 
 
 def test_backbone_returns_feature_vector():
@@ -86,6 +86,19 @@ def test_training_smoke_loop_runs_on_synthetic_data(tmp_path):
 
     loss = train_one_epoch(model, loader, optimizer)
     assert torch.isfinite(torch.tensor(loss))
+
+
+def test_ctc_decode_removes_repeated_characters_and_blanks():
+    assert decode([0, 11, 11, 12, 0, 12, 0, 13]) == "ABC"
+    assert decode([0, 0, 0]) == ""
+    assert decode([11, 0, 12, 13]) == "ABC"
+
+
+def test_evaluation_metrics_are_reported():
+    metrics = evaluate_predictions(["AB12", "CD34"], ["AB12", "CD99"])
+    assert metrics["exact_accuracy"] == 0.5
+    assert metrics["character_accuracy"] > 0
+    assert metrics["character_error_rate"] >= 0
 
 
 class OCRDatasetForTest(torch.utils.data.Dataset):

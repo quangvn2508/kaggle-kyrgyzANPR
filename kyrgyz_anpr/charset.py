@@ -11,4 +11,14 @@ def encode(text: str):
 
 
 def decode(indices):
-    return "".join(idx_to_char[i] for i in indices if i != BLANK)
+    decoded = []
+    previous = None
+    for index in indices:
+        index = int(index)
+        if index == BLANK or index not in idx_to_char:
+            continue
+        if index == previous:
+            continue
+        decoded.append(idx_to_char[index])
+        previous = index
+    return "".join(decoded)

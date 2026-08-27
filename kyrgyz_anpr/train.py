@@ -7,7 +7,7 @@ import torch.nn.functional as F
 from torch.utils.data import DataLoader, random_split
 
 from kyrgyz_anpr.augmentation import VisionAugmentation
-from kyrgyz_anpr.charset import VOCAB
+from kyrgyz_anpr.charset import VOCAB, decode
 from kyrgyz_anpr.dataset import ANPRDataset, license_plate_collate_fn
 from kyrgyz_anpr.model import OCRModel
 
@@ -235,14 +235,108 @@ def train(model, train_dataset, val_dataset, epochs=10, seed=42, checkpoint_dir=
         print(f"Val Loss:   {val_loss:.4f}")
 
 
+def greedy_decode(logits):
+    if logits.ndim == 1:
+        logits = logits.unsqueeze(0)
+    if logits.ndim == 2:
+        logits = logits.unsqueeze(0)
+    if logits.ndim != 3:
+        raise ValueError(f"Expected logits with shape [batch, seq_len, classes], got {logits.shape}")
+
+    predictions = []
+    for batch_logits in logits:
+        indices = torch.argmax(batch_logits, dim=-1).tolist()
+        predictions.append(decode(indices))
+    return predictions[0] if len(predictions) == 1 else predictions
+
+
+def evaluate_dataset(model, loader):
+    model.eval()
+    predictions = []
+    targets = []
+
+    with torch.no_grad():
+        for images, plates in loader:
+            images = images.to(DEVICE)
+            logits = model(images)
+            batch_predictions = greedy_decode(logits)
+            if isinstance(batch_predictions, str):
+                batch_predictions = [batch_predictions]
+
+            for prediction, plate in zip(batch_predictions, plates):
+                predictions.append(prediction)
+                targets.append("".join(chr(0) for _ in plate))
+
+    metrics = evaluate_predictions(predictions, targets)
+    return {"predictions": predictions, "targets": targets, **metrics}
+
+
+def _levenshtein_distance(source, target):
+    if source == target:
+        return 0
+    if not source:
+        return len(target)
+    if not target:
+        return len(source)
+
+    previous = list(range(len(target) + 1))
+    for i, source_char in enumerate(source, start=1):
+        current = [i]
+        for j, target_char in enumerate(target, start=1):
+            insertions = current[j - 1] + 1
+            deletions = previous[j] + 1
+            substitutions = previous[j - 1] + (source_char != target_char)
+            current.append(min(insertions, deletions, substitutions))
+        previous = current
+    return previous[-1]
+
+
+def evaluate_predictions(predictions, targets):
+    if len(predictions) != len(targets):
+        raise ValueError("Predictions and targets must have the same length.")
+
+    exact_matches = 0
+    char_matches = 0
+    char_total = 0
+    total_edit_distance = 0
+    total_target_length = 0
+
+    for prediction, target in zip(predictions, targets):
+        if prediction == target:
+            exact_matches += 1
+
+        pred_chars = list(prediction)
+        target_chars = list(target)
+        for a, b in zip(pred_chars, target_chars):
+            if a == b:
+                char_matches += 1
+            char_total += 1
+
+        total_edit_distance += _levenshtein_distance(prediction, target)
+        total_target_length += max(len(target), 1)
+
+    exact_accuracy = exact_matches / len(targets) if targets else 0.0
+    character_accuracy = char_matches / char_total if char_total else 0.0
+    character_error_rate = (total_edit_distance / total_target_length) if total_target_length else 0.0
+
+    return {
+        "exact_accuracy": exact_accuracy,
+        "character_accuracy": character_accuracy,
+        "character_error_rate": character_error_rate,
+        "num_samples": len(targets),
+    }
+
+
 def parse_args():
-    parser = argparse.ArgumentParser(description="Train the Kyrgyz ANPR OCR model.")
+    parser = argparse.ArgumentParser(description="Train or evaluate the Kyrgyz ANPR OCR model.")
+    parser.add_argument("--mode", choices=("train", "eval"), default="train", help="Execution mode.")
     parser.add_argument("--data-root", required=True, help="Dataset root with train.csv and train/ images.")
     parser.add_argument("--epochs", type=int, default=10, help="Number of epochs to train.")
     parser.add_argument("--seed", type=int, default=42, help="Deterministic seed.")
     parser.add_argument("--checkpoint-dir", default="checkpoints", help="Directory for training checkpoints.")
     parser.add_argument("--resume", default=None, help="Checkpoint path to resume from.")
     parser.add_argument("--model-name", default="resnet18", help="Backbone model to use.")
+    parser.add_argument("--checkpoint", default=None, help="Checkpoint path for evaluation mode.")
     return parser.parse_args()
 
 
@@ -260,6 +354,16 @@ if __name__ == "__main__":
         transform=VisionAugmentation(),
         target_size=(64, 288),
     )
-    train_dataset, val_dataset = random_split(dataset, [0.8, 0.2])
 
-    train(model, train_dataset, val_dataset, epochs=args.epochs, seed=args.seed, checkpoint_dir=args.checkpoint_dir, resume_path=args.resume)
+    if args.mode == "eval":
+        if args.checkpoint is None:
+            raise ValueError("--checkpoint must be provided in eval mode.")
+        checkpoint = torch.load(args.checkpoint, map_location=DEVICE)
+        model.load_state_dict(checkpoint["model_state_dict"])
+        model.to(DEVICE)
+        loader = DataLoader(dataset, batch_size=32, shuffle=False, collate_fn=license_plate_collate_fn)
+        metrics = evaluate_dataset(model, loader)
+        print(metrics)
+    else:
+        train_dataset, val_dataset = random_split(dataset, [0.8, 0.2])
+        train(model, train_dataset, val_dataset, epochs=args.epochs, seed=args.seed, checkpoint_dir=args.checkpoint_dir, resume_path=args.resume)
