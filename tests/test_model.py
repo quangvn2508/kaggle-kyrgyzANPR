@@ -3,6 +3,7 @@ from PIL import Image
 from torchvision.transforms.functional import to_tensor
 
 from kyrgyz_anpr.charset import VOCAB, decode
+from kyrgyz_anpr.config import load_experiment_config
 from kyrgyz_anpr.model import OCRModel, VisionBackbone
 from kyrgyz_anpr.train import (
     build_run_metadata,
@@ -105,6 +106,13 @@ def test_evaluation_metrics_are_reported():
     assert metrics["exact_accuracy"] == 0.5
     assert metrics["character_accuracy"] > 0
     assert metrics["character_error_rate"] >= 0
+
+
+def test_named_experiment_config_is_loaded():
+    config = load_experiment_config("config.yaml", "cpu_smoke")
+    assert config["experiment"] == "cpu_smoke"
+    assert config["workers"] == 0
+    assert config["pretrained"] is False
 
 
 def test_checkpoint_round_trip_preserves_training_state_and_metadata(tmp_path):

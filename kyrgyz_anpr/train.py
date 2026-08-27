@@ -12,6 +12,7 @@ from torch.utils.data import DataLoader, random_split
 
 from kyrgyz_anpr.augmentation import VisionAugmentation
 from kyrgyz_anpr.charset import VOCAB, decode
+from kyrgyz_anpr.config import load_experiment_config
 from kyrgyz_anpr.dataset import ANPRDataset, license_plate_collate_fn
 from kyrgyz_anpr.model import OCRModel
 
@@ -240,6 +241,10 @@ def train(
     dataset_version=None,
     config=None,
     log_dir=None,
+    batch_size=32,
+    workers=4,
+    learning_rate=3e-4,
+    weight_decay=1e-4,
 ):
     _seed_everything(seed)
     if not len(train_dataset):
@@ -249,24 +254,24 @@ def train(
 
     train_loader = DataLoader(
         train_dataset,
-        batch_size=32,
+        batch_size=batch_size,
         shuffle=True,
-        num_workers=4,
+        num_workers=workers,
         collate_fn=license_plate_collate_fn,
     )
 
     val_loader = DataLoader(
         val_dataset,
-        batch_size=32,
+        batch_size=batch_size,
         shuffle=False,
-        num_workers=4,
+        num_workers=workers,
         collate_fn=license_plate_collate_fn,
     )
 
     optimizer = torch.optim.AdamW(
         model.parameters(),
-        lr=3e-4,
-        weight_decay=1e-4,
+        lr=learning_rate,
+        weight_decay=weight_decay,
     )
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="min")
     writer = None
@@ -437,41 +442,96 @@ def evaluate_predictions(predictions, targets):
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Train or evaluate the Kyrgyz ANPR OCR model.")
-    parser.add_argument("--mode", choices=("train", "eval"), default="train", help="Execution mode.")
-    parser.add_argument("--data-root", required=True, help="Dataset root with train.csv and train/ images.")
-    parser.add_argument("--epochs", type=int, default=10, help="Number of epochs to train.")
-    parser.add_argument("--seed", type=int, default=42, help="Deterministic seed.")
-    parser.add_argument("--checkpoint-dir", default="checkpoints", help="Directory for training checkpoints.")
+    parser.add_argument("--config", default="config.yaml", help="YAML experiment configuration file.")
+    parser.add_argument("--experiment", default="baseline", help="Experiment name from the YAML file.")
+    parser.add_argument("--mode", choices=("train", "eval"), default=None, help="Execution mode.")
+    parser.add_argument("--data-root", default=None, help="Dataset root with train.csv and train/ images.")
+    parser.add_argument("--epochs", type=int, default=None, help="Number of epochs to train.")
+    parser.add_argument("--seed", type=int, default=None, help="Deterministic seed.")
+    parser.add_argument("--checkpoint-dir", default=None, help="Directory for training checkpoints.")
     parser.add_argument("--resume", default=None, help="Checkpoint path to resume from.")
-    parser.add_argument("--model-name", default="resnet18", help="Backbone model to use.")
+    parser.add_argument("--model-name", default=None, help="Backbone model to use.")
     parser.add_argument("--checkpoint", default=None, help="Checkpoint path for evaluation mode.")
+    parser.add_argument("--batch-size", type=int, default=None)
+    parser.add_argument("--workers", type=int, default=None)
+    parser.add_argument("--learning-rate", type=float, default=None)
+    parser.add_argument("--weight-decay", type=float, default=None)
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = parse_args()
-    _seed_everything(args.seed)
+    config = load_experiment_config(args.config, args.experiment)
+    overrides = {
+        key: value
+        for key, value in {
+            "mode": args.mode,
+            "data_root": args.data_root,
+            "epochs": args.epochs,
+            "seed": args.seed,
+            "checkpoint_dir": args.checkpoint_dir,
+            "model_name": args.model_name,
+            "batch_size": args.batch_size,
+            "workers": args.workers,
+            "learning_rate": args.learning_rate,
+            "weight_decay": args.weight_decay,
+        }.items()
+        if value is not None
+    }
+    config.update(overrides)
+    required = ("data_root", "epochs", "seed", "checkpoint_dir", "model_name")
+    missing = [key for key in required if key not in config]
+    if missing:
+        raise ValueError(f"Missing required configuration values: {', '.join(missing)}")
+    _seed_everything(config["seed"])
     model = OCRModel(
-        model_name=args.model_name,
-        pretrained=True,
+        model_name=config["model_name"],
+        pretrained=config.get("pretrained", True),
+        img_size=tuple(config.get("target_size", (64, 288))),
+        hidden_size=config.get("hidden_size", 64),
         num_classes=len(VOCAB) + 1,
     )
 
     dataset = ANPRDataset(
-        data_root=args.data_root,
+        data_root=config["data_root"],
         transform=VisionAugmentation(),
-        target_size=(64, 288),
+        target_size=tuple(config.get("target_size", (64, 288))),
     )
 
-    if args.mode == "eval":
+    if config.get("mode", "train") == "eval":
         if args.checkpoint is None:
             raise ValueError("--checkpoint must be provided in eval mode.")
-        checkpoint = torch.load(args.checkpoint, map_location=DEVICE)
+        checkpoint = torch.load(args.checkpoint, map_location=DEVICE, weights_only=False)
         model.load_state_dict(checkpoint["model_state_dict"])
         model.to(DEVICE)
-        loader = DataLoader(dataset, batch_size=32, shuffle=False, collate_fn=license_plate_collate_fn)
+        loader = DataLoader(
+            dataset,
+            batch_size=config.get("batch_size", 32),
+            shuffle=False,
+            num_workers=config.get("workers", 4),
+            collate_fn=license_plate_collate_fn,
+        )
         metrics = evaluate_dataset(model, loader)
         print(metrics)
     else:
-        train_dataset, val_dataset = random_split(dataset, [0.8, 0.2])
-        train(model, train_dataset, val_dataset, epochs=args.epochs, seed=args.seed, checkpoint_dir=args.checkpoint_dir, resume_path=args.resume)
+        train_dataset, val_dataset = random_split(
+            dataset,
+            [0.8, 0.2],
+            generator=torch.Generator().manual_seed(config["seed"]),
+        )
+        train(
+            model,
+            train_dataset,
+            val_dataset,
+            epochs=config["epochs"],
+            seed=config["seed"],
+            checkpoint_dir=config["checkpoint_dir"],
+            resume_path=args.resume,
+            dataset_version=config.get("dataset_version"),
+            config=config,
+            log_dir=config.get("log_dir"),
+            batch_size=config.get("batch_size", 32),
+            workers=config.get("workers", 4),
+            learning_rate=config.get("learning_rate", 3e-4),
+            weight_decay=config.get("weight_decay", 1e-4),
+        )

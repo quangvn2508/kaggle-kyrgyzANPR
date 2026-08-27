@@ -1,0 +1,35 @@
+# Named experiments. Command-line options override values from the selected profile.
+experiments:
+  baseline:
+    mode: train
+    data_root: ./data
+    dataset_version: local-v1
+    model_name: resnet18
+    pretrained: true
+    target_size: [64, 288]
+    hidden_size: 64
+    batch_size: 32
+    workers: 4
+    epochs: 10
+    seed: 42
+    learning_rate: 0.0003
+    weight_decay: 0.0001
+    checkpoint_dir: ./checkpoints/baseline
+    log_dir: ./runs/baseline
+
+  cpu_smoke:
+    mode: train
+    data_root: ./data
+    dataset_version: local-v1
+    model_name: resnet18
+    pretrained: false
+    target_size: [64, 288]
+    hidden_size: 32
+    batch_size: 2
+    workers: 0
+    epochs: 1
+    seed: 42
+    learning_rate: 0.0003
+    weight_decay: 0.0001
+    checkpoint_dir: ./checkpoints/cpu_smoke
+    log_dir: null

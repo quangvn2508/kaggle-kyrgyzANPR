@@ -70,6 +70,18 @@ Each dataset sample is a tuple `(image, plate_number)`, where `image` is a
 
 ## Training artifacts and inference
 
+Training experiments are defined in [config.yaml](config.yaml). Select a named
+profile with `--experiment`; command-line options override that profile.
+
+```bash
+uv run python -m kyrgyz_anpr.train \
+	--config config.yaml \
+	--experiment baseline
+```
+
+For a local smoke run, use `cpu_smoke`. Override paths or hyperparameters without
+editing the file, for example `--data-root ./sample-data --epochs 2`.
+
 Training checkpoints contain model configuration, vocabulary, preprocessing,
 seed, dataset version, Git commit, runtime, optimizer, scheduler, and metrics
 metadata. Keep promoted checkpoints under an immutable release name such as
