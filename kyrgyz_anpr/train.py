@@ -1,5 +1,9 @@
 import argparse
 import os
+import platform
+import subprocess
+import sys
+from datetime import datetime, timezone
 
 import torch
 import torch.nn as nn
@@ -153,26 +157,88 @@ def _seed_everything(seed=42):
         torch.cuda.manual_seed_all(seed)
 
 
-def save_checkpoint(model, optimizer, epoch, path):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+def _git_commit():
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], stderr=subprocess.DEVNULL, text=True
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def build_run_metadata(model, seed=42, dataset_version=None, config=None):
+    return {
+        "schema_version": 1,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "seed": seed,
+        "dataset_version": dataset_version,
+        "git_commit": _git_commit(),
+        "python_version": sys.version,
+        "platform": platform.platform(),
+        "torch_version": torch.__version__,
+        "device": str(DEVICE),
+        "model": {
+            "class": model.__class__.__name__,
+            "model_name": getattr(model, "model_name", None),
+            "num_classes": getattr(model, "num_classes", None),
+        },
+        "vocabulary": VOCAB,
+        "preprocessing": {"target_size": [64, 288], "normalization": "imagenet"},
+        "config": config or {},
+    }
+
+
+def save_checkpoint(
+    model,
+    optimizer,
+    epoch,
+    path,
+    scheduler=None,
+    best_val_loss=float("inf"),
+    metadata=None,
+):
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
     torch.save(
         {
+            "checkpoint_schema_version": 1,
             "epoch": epoch,
             "model_state_dict": model.state_dict(),
             "optimizer_state_dict": optimizer.state_dict(),
+            "scheduler_state_dict": scheduler.state_dict() if scheduler else None,
+            "best_val_loss": best_val_loss,
+            "metadata": metadata or build_run_metadata(model),
         },
         path,
     )
 
 
-def load_checkpoint(model, optimizer, path):
-    checkpoint = torch.load(path, map_location=DEVICE)
+def load_checkpoint(model, optimizer, path, scheduler=None):
+    checkpoint = torch.load(path, map_location=DEVICE, weights_only=False)
     model.load_state_dict(checkpoint["model_state_dict"])
     optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
-    return checkpoint["epoch"]
+    if scheduler is not None and checkpoint.get("scheduler_state_dict") is not None:
+        scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
+    return {
+        "epoch": checkpoint["epoch"],
+        "best_val_loss": checkpoint.get("best_val_loss", float("inf")),
+        "metadata": checkpoint.get("metadata", {}),
+    }
 
 
-def train(model, train_dataset, val_dataset, epochs=10, seed=42, checkpoint_dir=None, resume_path=None):
+def train(
+    model,
+    train_dataset,
+    val_dataset,
+    epochs=10,
+    seed=42,
+    checkpoint_dir=None,
+    resume_path=None,
+    dataset_version=None,
+    config=None,
+    log_dir=None,
+):
     _seed_everything(seed)
     if not len(train_dataset):
         raise ValueError("Training dataset is empty.")
@@ -200,11 +266,23 @@ def train(model, train_dataset, val_dataset, epochs=10, seed=42, checkpoint_dir=
         lr=3e-4,
         weight_decay=1e-4,
     )
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="min")
+    writer = None
+    if log_dir is not None:
+        from torch.utils.tensorboard import SummaryWriter
+
+        writer = SummaryWriter(log_dir=log_dir)
 
     best_val_loss = float("inf")
     start_epoch = 0
     if resume_path and os.path.exists(resume_path):
-        start_epoch = load_checkpoint(model, optimizer, resume_path)
+        state = load_checkpoint(model, optimizer, resume_path, scheduler=scheduler)
+        start_epoch = state["epoch"]
+        best_val_loss = state["best_val_loss"]
+
+    metadata = build_run_metadata(
+        model, seed=seed, dataset_version=dataset_version, config=config
+    )
 
     model.to(DEVICE)
 
@@ -221,18 +299,42 @@ def train(model, train_dataset, val_dataset, epochs=10, seed=42, checkpoint_dir=
             model,
             val_loader,
         )
+        scheduler.step(val_loss)
+        if writer is not None:
+            writer.add_scalar("loss/train", train_loss, epoch + 1)
+            writer.add_scalar("loss/validation", val_loss, epoch + 1)
+            writer.add_scalar("learning_rate", optimizer.param_groups[0]["lr"], epoch + 1)
 
         if checkpoint_dir is not None:
             os.makedirs(checkpoint_dir, exist_ok=True)
             checkpoint_path = os.path.join(checkpoint_dir, f"epoch_{epoch + 1}.pt")
-            save_checkpoint(model, optimizer, epoch + 1, checkpoint_path)
+            save_checkpoint(
+                model,
+                optimizer,
+                epoch + 1,
+                checkpoint_path,
+                scheduler=scheduler,
+                best_val_loss=best_val_loss,
+                metadata=metadata,
+            )
             if val_loss < best_val_loss:
                 best_val_loss = val_loss
                 best_path = os.path.join(checkpoint_dir, "best.pt")
-                save_checkpoint(model, optimizer, epoch + 1, best_path)
+                save_checkpoint(
+                    model,
+                    optimizer,
+                    epoch + 1,
+                    best_path,
+                    scheduler=scheduler,
+                    best_val_loss=best_val_loss,
+                    metadata=metadata,
+                )
 
         print(f"Train Loss: {train_loss:.4f}")
         print(f"Val Loss:   {val_loss:.4f}")
+
+    if writer is not None:
+        writer.close()
 
 
 def greedy_decode(logits):

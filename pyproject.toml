@@ -21,6 +21,7 @@ dependencies = [
 
 [project.optional-dependencies]
 tests = ["pytest>=7.0"]
+tracking = ["tensorboard>=2.14"]
 
 # Development / linting dependencies
 dev = [
