@@ -8,6 +8,9 @@ dataset_version: local-v1
 model_name: resnet18
 pretrained: true
 target_size: [64, 288]
+double_line_target_size: [64, 128]
+single_line_target_size: [64, 288]
+plate_type_split: true
 hidden_size: 64
 batch_size: 32
 workers: 4

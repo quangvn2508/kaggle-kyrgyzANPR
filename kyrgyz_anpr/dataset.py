@@ -293,6 +293,31 @@ def license_plate_collate_fn(batch):
     return images, sequences
 
 
+def classify_plate_type(ratio, target_ratio=1.8, tolerance=0.15):
+    """Classify a plate by its aspect ratio into double-line or single-line families."""
+    ratio = float(ratio)
+    if ratio <= 0:
+        raise ValueError(f"Aspect ratio must be positive, got {ratio!r}")
+    return "double_line" if abs(ratio - target_ratio) <= tolerance else "single_line"
+
+
+def split_dataset_by_plate_type(dataset, target_ratio=1.8, tolerance=0.15):
+    """Split a dataset into double-line and single-line subsets by aspect ratio."""
+    base_dataset = dataset.dataset if isinstance(dataset, Subset) else dataset
+    selected_indices = dataset.indices if isinstance(dataset, Subset) else range(len(dataset))
+    grouped = {"double_line": [], "single_line": []}
+    for index in selected_indices:
+        ratio = base_dataset.aspect_ratios[index]
+        plate_type = classify_plate_type(ratio, target_ratio=target_ratio, tolerance=tolerance)
+        grouped[plate_type].append(index)
+
+    return {
+        plate_type: Subset(base_dataset, indices)
+        for plate_type, indices in grouped.items()
+        if indices
+    }
+
+
 def aspect_ratio_sampler(
     dataset,
     target_ratio=1.8,

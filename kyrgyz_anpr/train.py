@@ -15,7 +15,12 @@ from tqdm import tqdm
 from kyrgyz_anpr.augmentation import VisionAugmentation
 from kyrgyz_anpr.charset import TOKENS, decode
 from kyrgyz_anpr.config import experiment_paths, load_experiment_config
-from kyrgyz_anpr.dataset import ANPRDataset, aspect_ratio_sampler, license_plate_collate_fn
+from kyrgyz_anpr.dataset import (
+    ANPRDataset,
+    aspect_ratio_sampler,
+    license_plate_collate_fn,
+    split_dataset_by_plate_type,
+)
 from kyrgyz_anpr.model import OCRModel
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -186,6 +191,15 @@ def apply_backbone_freeze_policy(model, current_epoch, freeze_epochs=0):
     backbone.requires_grad_(current_epoch >= freeze_epochs)
 
 
+def _plate_type_target_size(config, plate_type, fallback=(64, 288)):
+    target_size = config.get(f"{plate_type}_target_size") or config.get("target_size") or fallback
+    if isinstance(target_size, list):
+        target_size = tuple(target_size)
+    if isinstance(target_size, tuple):
+        return target_size
+    return tuple(target_size)
+
+
 def _git_commit():
     try:
         return subprocess.check_output(
@@ -243,6 +257,65 @@ def save_checkpoint(
         },
         path,
     )
+
+
+def train_plate_type_split(
+    data_root,
+    transform,
+    config,
+    checkpoint_dir=None,
+    seed=42,
+    strict_labels=True,
+):
+    plate_type_datasets = {}
+    default_target = tuple(config.get("target_size", (64, 288)))
+    for plate_type in ("double_line", "single_line"):
+        target_size = _plate_type_target_size(config, plate_type, default_target)
+        dataset = ANPRDataset(
+            data_root=data_root,
+            transform=transform,
+            target_size=target_size,
+            strict_labels=strict_labels,
+        )
+        grouped = split_dataset_by_plate_type(dataset, target_ratio=1.8, tolerance=0.15)
+        subset = grouped.get(plate_type)
+        if subset is None or len(subset) == 0:
+            continue
+        plate_type_datasets[plate_type] = subset
+
+    if not plate_type_datasets:
+        raise ValueError("No examples were found for the configured plate type split.")
+
+    for plate_type, dataset in plate_type_datasets.items():
+        train_subset, val_subset = random_split(
+            dataset,
+            [0.8, 0.2],
+            generator=torch.Generator().manual_seed(seed),
+        )
+        model = OCRModel(
+            model_name=config["model_name"],
+            pretrained=config.get("pretrained", True),
+            img_size=_plate_type_target_size(config, plate_type, default_target),
+            hidden_size=config.get("hidden_size", 64),
+            num_classes=len(TOKENS) + 1,
+        )
+        plate_checkpoint_dir = None if checkpoint_dir is None else os.path.join(checkpoint_dir, plate_type)
+        train(
+            model,
+            train_subset,
+            val_subset,
+            epochs=config["epochs"],
+            seed=seed,
+            checkpoint_dir=plate_checkpoint_dir,
+            dataset_version=config.get("dataset_version"),
+            config={**config, "plate_type": plate_type},
+            log_dir=None,
+            batch_size=config.get("batch_size", 32),
+            workers=config.get("workers", 4),
+            learning_rate=config.get("learning_rate", 3e-4),
+            weight_decay=config.get("weight_decay", 1e-4),
+            freeze_backbone_epochs=config.get("freeze_backbone_epochs", 0),
+        )
 
 
 def train(
@@ -519,6 +592,17 @@ if __name__ == "__main__":
         target_size=tuple(config.get("target_size", (64, 288))),
         strict_labels=True,
     )
+
+    if config.get("plate_type_split", False):
+        train_plate_type_split(
+            data_root=config["data_root"],
+            transform=VisionAugmentation(),
+            config=config,
+            checkpoint_dir=paths["directory"],
+            seed=config["seed"],
+            strict_labels=True,
+        )
+        raise SystemExit(0)
 
     if config.get("mode", "train") == "eval":
         checkpoint_path = Path(args.checkpoint) if args.checkpoint else paths["best_checkpoint"]
