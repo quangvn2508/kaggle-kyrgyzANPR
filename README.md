@@ -116,6 +116,18 @@ uv run python -m kyrgyz_anpr.inference \
 	--image plate.jpg another-plate.png
 ```
 
+Generate a `path,label` CSV for every image in a test directory:
+
+```bash
+uv run python -m kyrgyz_anpr.run \
+	--checkpoint experiments/my_experiment/best.pt \
+	--test-dir test \
+	--output test_predictions.csv
+```
+
+Image paths are written relative to the current directory, and labels use the
+same decoded character format as the inference API.
+
 Export a checkpoint to TorchScript and benchmark the production inference path:
 
 ```bash
