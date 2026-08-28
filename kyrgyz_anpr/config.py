@@ -18,3 +18,13 @@ def load_experiment_config(path):
             "A config file describes one experiment; remove the 'experiments' wrapper."
         )
     return document
+
+
+def experiment_paths(path):
+    experiment_dir = Path(path).resolve().parent
+    return {
+        "directory": experiment_dir,
+        "latest_checkpoint": experiment_dir / "latest.pt",
+        "best_checkpoint": experiment_dir / "best.pt",
+        "tensorboard": experiment_dir / "tensorboard",
+    }

@@ -3,7 +3,7 @@ from PIL import Image
 from torchvision.transforms.functional import to_tensor
 
 from kyrgyz_anpr.charset import VOCAB, decode
-from kyrgyz_anpr.config import load_experiment_config
+from kyrgyz_anpr.config import experiment_paths, load_experiment_config
 from kyrgyz_anpr.model import OCRModel, VisionBackbone
 from kyrgyz_anpr.train import (
     build_run_metadata,
@@ -139,6 +139,16 @@ def test_named_experiment_config_is_loaded():
     assert config["model_name"] == "resnet18"
     assert config["workers"] == 4
     assert config["pretrained"] is True
+
+
+def test_experiment_paths_keep_outputs_beside_config(tmp_path):
+    config_path = tmp_path / "experiment" / "config.yaml"
+    paths = experiment_paths(config_path)
+
+    assert paths["directory"] == config_path.parent.resolve()
+    assert paths["latest_checkpoint"] == config_path.parent.resolve() / "latest.pt"
+    assert paths["best_checkpoint"] == config_path.parent.resolve() / "best.pt"
+    assert paths["tensorboard"] == config_path.parent.resolve() / "tensorboard"
 
 
 def test_multi_experiment_config_is_rejected(tmp_path):

@@ -81,30 +81,38 @@ uv run python -m kyrgyz_anpr.train \
 	--config experiments/my_experiment/config.yaml
 ```
 
-The configuration file contains the dataset, model, optimization, checkpoint,
-and logging settings for that experiment. Edit the file before starting; the
-training CLI accepts only the config path plus runtime-only options such as
-`--resume` and `--checkpoint`.
+The configuration file contains the dataset, model, and optimization settings
+for that experiment. Checkpoints and TensorBoard logs are derived from the
+config location, so the experiment directory contains the complete run:
+
+```text
+experiments/my_experiment/
+├── config.yaml
+├── best.pt
+├── latest.pt
+└── tensorboard/
+```
+
+Re-running the same command resumes from `latest.pt` when it exists. Use
+`--resume` to select a different checkpoint.
 
 Training checkpoints contain model configuration, vocabulary, preprocessing,
 seed, dataset version, Git commit, runtime, optimizer, scheduler, and metrics
-metadata. Keep promoted checkpoints under an immutable release name such as
-`artifacts/models/kyrgyz-anpr-<version>.pt`; generated `checkpoints/`, `runs/`,
-and `artifacts/` directories are ignored by Git.
+metadata. Generated experiment checkpoints and TensorBoard logs are ignored by
+Git.
 
-Enable local TensorBoard logging with the tracking extra and `log_dir` in the
-training API:
+Enable local TensorBoard logging with the tracking extra:
 
 ```bash
 uv sync --extra tracking
-tensorboard --logdir runs
+tensorboard --logdir experiments/my_experiment/tensorboard
 ```
 
 Run inference on one or more images:
 
 ```bash
 uv run python -m kyrgyz_anpr.inference \
-	--checkpoint artifacts/models/kyrgyz-anpr-v1.pt \
+	--checkpoint experiments/my_experiment/best.pt \
 	--image plate.jpg another-plate.png
 ```
 

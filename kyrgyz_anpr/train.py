@@ -4,6 +4,7 @@ import platform
 import subprocess
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
 import torch
 import torch.nn as nn
@@ -13,7 +14,7 @@ from tqdm import tqdm
 
 from kyrgyz_anpr.augmentation import VisionAugmentation
 from kyrgyz_anpr.charset import VOCAB, decode
-from kyrgyz_anpr.config import load_experiment_config
+from kyrgyz_anpr.config import experiment_paths, load_experiment_config
 from kyrgyz_anpr.dataset import ANPRDataset, license_plate_collate_fn
 from kyrgyz_anpr.model import OCRModel
 
@@ -355,7 +356,7 @@ def train(
 
         if checkpoint_dir is not None:
             os.makedirs(checkpoint_dir, exist_ok=True)
-            checkpoint_path = os.path.join(checkpoint_dir, f"epoch_{epoch + 1}.pt")
+            checkpoint_path = os.path.join(checkpoint_dir, "latest.pt")
             save_checkpoint(
                 model,
                 optimizer,
@@ -493,17 +494,11 @@ def parse_args():
 if __name__ == "__main__":
     args = parse_args()
     config = load_experiment_config(args.config)
-    required = (
-        "mode",
-        "data_root",
-        "epochs",
-        "seed",
-        "checkpoint_dir",
-        "model_name",
-    )
+    required = ("mode", "data_root", "epochs", "seed", "model_name")
     missing = [key for key in required if key not in config]
     if missing:
         raise ValueError(f"Missing required configuration values: {', '.join(missing)}")
+    paths = experiment_paths(args.config)
     _seed_everything(config["seed"])
     model = OCRModel(
         model_name=config["model_name"],
@@ -520,9 +515,10 @@ if __name__ == "__main__":
     )
 
     if config.get("mode", "train") == "eval":
-        if args.checkpoint is None:
-            raise ValueError("--checkpoint must be provided in eval mode.")
-        checkpoint = torch.load(args.checkpoint, map_location=DEVICE, weights_only=False)
+        checkpoint_path = Path(args.checkpoint) if args.checkpoint else paths["best_checkpoint"]
+        if not checkpoint_path.exists():
+            raise ValueError(f"Checkpoint not found: {checkpoint_path}")
+        checkpoint = torch.load(checkpoint_path, map_location=DEVICE, weights_only=False)
         model.load_state_dict(checkpoint["model_state_dict"])
         model.to(DEVICE)
         loader = DataLoader(
@@ -546,11 +542,11 @@ if __name__ == "__main__":
             val_dataset,
             epochs=config["epochs"],
             seed=config["seed"],
-            checkpoint_dir=config["checkpoint_dir"],
-            resume_path=args.resume,
+            checkpoint_dir=paths["directory"],
+            resume_path=args.resume or str(paths["latest_checkpoint"]),
             dataset_version=config.get("dataset_version"),
             config=config,
-            log_dir=config.get("log_dir"),
+            log_dir=paths["tensorboard"],
             batch_size=config.get("batch_size", 32),
             workers=config.get("workers", 4),
             learning_rate=config.get("learning_rate", 3e-4),
