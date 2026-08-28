@@ -33,6 +33,11 @@ def test_format_label_replaces_only_first_kg():
     assert _format_label("01A234") == "01A234"
 
 
+def test_format_label_preserves_optional_region_prefix():
+    assert _format_label("01KG203ABS") == "01<KG>203ABS"
+    assert _format_label("KGB3470C") == "<KG>B3470C"
+
+
 def test_write_predictions_csv_scans_images_and_writes_relative_paths(tmp_path):
     test_dir = tmp_path / "test"
     nested_dir = test_dir / "nested"

@@ -9,6 +9,7 @@ from kyrgyz_anpr.charset import VOCAB
 from kyrgyz_anpr.dataset import (
     ANPRDataset,
     generate_split_manifest,
+    is_valid_plate_label,
     normalize_plate_label,
     validate_dataset,
 )
@@ -104,6 +105,13 @@ def test_dataset_handles_header(tmp_path):
 def test_normalize_plate_label_uses_canonical_dataset_schema():
     assert normalize_plate_label("  <kg>ab-12  ") == "KGAB12"
     assert VOCAB == "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def test_plate_label_format_allows_optional_region_prefix():
+    assert is_valid_plate_label("01<KG>203ABS")
+    assert is_valid_plate_label("<KG>B3470C")
+    assert not is_valid_plate_label("1<KG>203ABS")
+    assert not is_valid_plate_label("01<KG>20A")
 
 
 def test_validate_dataset_detects_bad_rows_and_duplicates(tmp_path):

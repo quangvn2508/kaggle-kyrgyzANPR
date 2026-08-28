@@ -53,7 +53,7 @@ def test_ocr_model_outputs_class_logits():
     with torch.no_grad():
         logits = model(x)
 
-    assert logits.shape == (2, 9, 10)
+    assert logits.shape == (2, 72, 10)
 
 
 def test_ocr_model_uses_vocab_size_by_default():

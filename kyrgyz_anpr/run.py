@@ -31,7 +31,12 @@ def _csv_path(path, relative_to):
 
 
 def _format_label(label):
-    return label.replace("KG", "<KG>", 1)
+    label = label.strip().upper()
+    if label.startswith("KG"):
+        return f"<KG>{label[2:]}"
+    if len(label) >= 2 and label[:2].isdigit() and label[2:].startswith("KG"):
+        return f"{label[:2]}<KG>{label[4:]}"
+    return label
 
 
 def write_predictions_csv(model, image_dir, output_path, batch_size=32):

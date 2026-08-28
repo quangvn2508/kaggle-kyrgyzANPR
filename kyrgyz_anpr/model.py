@@ -147,25 +147,31 @@ class OCRModel(nn.Module):
         self.backbone.eval()
         try:
             with torch.no_grad():
-                features = self.backbone(sample)
+                features = self._sequence_features(self.backbone(sample))
         finally:
             self.backbone.train(was_training)
-
-        if isinstance(features, (list, tuple)):
-            features = features[-1]
 
         if features.ndim != 4:
             raise ValueError("Expected a spatial feature map from the backbone")
 
         self.feature_dim = features.shape[1]
 
+    @staticmethod
+    def _sequence_features(features):
+        if isinstance(features, (list, tuple)):
+            spatial_features = [feature for feature in features if feature.ndim == 4]
+            if not spatial_features:
+                raise ValueError("Expected spatial feature maps from the backbone")
+            spatial_features.sort(key=lambda feature: feature.shape[-1], reverse=True)
+            return spatial_features[min(1, len(spatial_features) - 1)]
+        return features
+
     def forward(self, x):
         if not isinstance(x, torch.Tensor):
             raise TypeError("Expected x to be a torch.Tensor")
 
         features = self.backbone(x)
-        if isinstance(features, (list, tuple)):
-            features = features[-1]
+        features = self._sequence_features(features)
 
         # Use image width as the CTC time axis and aggregate the feature-map height.
         sequence = features.mean(dim=2).permute(0, 2, 1)  # (batch, seq_len, feature_dim)

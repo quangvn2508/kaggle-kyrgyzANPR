@@ -512,6 +512,7 @@ if __name__ == "__main__":
         data_root=config["data_root"],
         transform=VisionAugmentation(),
         target_size=tuple(config.get("target_size", (64, 288))),
+        strict_labels=True,
     )
 
     if config.get("mode", "train") == "eval":

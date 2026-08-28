@@ -1,6 +1,7 @@
 import logging
 import os
 import random
+import re
 from collections import defaultdict
 
 import pandas as pd
@@ -19,6 +20,11 @@ DATASET_SCHEMA = {
     "supported_characters": VOCAB,
 }
 
+PLATE_LABEL_PATTERN = re.compile(
+    r"^(?P<region>[0-9]{2})?<KG>(?P<suffix>[0-9A-Z]{4,7})$",
+    re.IGNORECASE,
+)
+
 
 def normalize_plate_label(plate_number: str) -> str:
     """Canonicalize plate labels for the model's expected vocabulary.
@@ -36,6 +42,13 @@ def normalize_plate_label(plate_number: str) -> str:
     normalized = plate_number.strip().upper().replace("<KG>", "KG")
     normalized = "".join(ch for ch in normalized if ch in VOCAB)
     return normalized
+
+
+def is_valid_plate_label(plate_number: str) -> bool:
+    """Return whether a raw label follows the challenge plate format."""
+    if plate_number is None:
+        return False
+    return PLATE_LABEL_PATTERN.fullmatch(str(plate_number).strip()) is not None
 
 
 def validate_dataset(data_root, csv_path=None, max_label_length=32):
@@ -71,6 +84,7 @@ def _empty_validation_issues():
         "duplicate_paths": [],
         "duplicate_samples": [],
         "label_too_long": [],
+        "invalid_label_format": [],
     }
 
 
@@ -108,6 +122,10 @@ def _scan_dataset_rows(df, data_root, issues, max_label_length):
         sample_counts[(path, normalized_label)] += 1
 
         _record_label_issues(issues, row_index, path, raw_label)
+        if not is_valid_plate_label(raw_label):
+            issues["invalid_label_format"].append(
+                f"row_{row_index + 2}: {path} -> {raw_label!r}"
+            )
         if len(normalized_label) > max_label_length:
             issues["label_too_long"].append(f"row_{row_index + 2}: {path} ({len(normalized_label)})")
 
@@ -273,8 +291,14 @@ def license_plate_collate_fn(batch):
     return images, sequences
 
 
-def _preprocess_license_plate(plate_number) -> torch.Tensor:
+def _preprocess_license_plate(plate_number, strict=False) -> torch.Tensor:
     """Preprocess license plate number to a canonical format."""
+    if strict and not is_valid_plate_label(plate_number):
+        raise ValueError(
+            "Invalid license plate label. Expected optional DD, <KG>, and "
+            "4-7 uppercase alphanumeric characters: "
+            f"{plate_number!r}"
+        )
     normalized = normalize_plate_label(plate_number)
     encoded = encode(normalized)
     return torch.tensor(encoded, dtype=torch.long)
@@ -289,7 +313,7 @@ class ANPRDataset:
     """
 
     def __init__(self, data_root, mode="train", transform=None,
-                 target_size=None, resample=Image.BILINEAR):
+                 target_size=None, resample=Image.BILINEAR, strict_labels=False):
         self.data_root = data_root
         self.mode = mode
         self.transform = transform
@@ -297,6 +321,7 @@ class ANPRDataset:
         # target_size is (height, width) to match downstream model conventions
         self.target_size = target_size
         self.resample = resample
+        self.strict_labels = strict_labels
 
         csv_path = os.path.join(data_root, "train.csv")
         if not os.path.exists(csv_path):
@@ -311,7 +336,7 @@ class ANPRDataset:
         for _, row in df.iterrows():
             filename = (row[path_col] or "").strip()
             plate_number = (row[label_col] or "").strip()
-            plate_number = _preprocess_license_plate(plate_number)
+            plate_number = _preprocess_license_plate(plate_number, strict=strict_labels)
             if filename:
                 self.items.append((filename, plate_number))
 
