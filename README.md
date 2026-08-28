@@ -101,8 +101,9 @@ Training automatically oversamples suspected double-line images near aspect
 ratio `1.8`. The sampler uses a `0.15` tolerance and gives matching images
 `3x` sampling weight while keeping validation sampling unchanged.
 
-Re-running the same command resumes from `latest.pt` when it exists. Use
-`--resume` to select a different checkpoint.
+Training starts from epoch 0 each time the command is run. Checkpoints are still
+saved for the latest and best runs, but the training loop does not resume from a
+previous checkpoint.
 
 Training checkpoints contain model configuration, vocabulary, preprocessing,
 seed, dataset version, Git commit, runtime, optimizer, scheduler, and metrics

@@ -245,19 +245,6 @@ def save_checkpoint(
     )
 
 
-def load_checkpoint(model, optimizer, path, scheduler=None):
-    checkpoint = torch.load(path, map_location=DEVICE, weights_only=False)
-    model.load_state_dict(checkpoint["model_state_dict"])
-    optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
-    if scheduler is not None and checkpoint.get("scheduler_state_dict") is not None:
-        scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
-    return {
-        "epoch": checkpoint["epoch"],
-        "best_val_loss": checkpoint.get("best_val_loss", float("inf")),
-        "metadata": checkpoint.get("metadata", {}),
-    }
-
-
 def train(
     model,
     train_dataset,
@@ -265,7 +252,6 @@ def train(
     epochs=10,
     seed=42,
     checkpoint_dir=None,
-    resume_path=None,
     dataset_version=None,
     config=None,
     log_dir=None,
@@ -313,19 +299,13 @@ def train(
         writer = SummaryWriter(log_dir=log_dir)
 
     best_val_loss = float("inf")
-    start_epoch = 0
-    if resume_path and os.path.exists(resume_path):
-        state = load_checkpoint(model, optimizer, resume_path, scheduler=scheduler)
-        start_epoch = state["epoch"]
-        best_val_loss = state["best_val_loss"]
-
     metadata = build_run_metadata(
         model, seed=seed, dataset_version=dataset_version, config=config
     )
 
     model.to(DEVICE)
 
-    for epoch in range(start_epoch, epochs):
+    for epoch in range(epochs):
         apply_backbone_freeze_policy(model, epoch, freeze_backbone_epochs)
 
         if freeze_backbone_epochs > 0 and epoch < freeze_backbone_epochs:
@@ -508,7 +488,6 @@ def evaluate_predictions(predictions, targets):
 def parse_args():
     parser = argparse.ArgumentParser(description="Train or evaluate the Kyrgyz ANPR OCR model.")
     parser.add_argument("--config", required=True, help="YAML configuration for one experiment.")
-    parser.add_argument("--resume", default=None, help="Checkpoint path to resume from.")
     parser.add_argument("--checkpoint", default=None, help="Checkpoint path for evaluation mode.")
     return parser.parse_args()
 
@@ -570,7 +549,6 @@ if __name__ == "__main__":
             epochs=config["epochs"],
             seed=config["seed"],
             checkpoint_dir=paths["directory"],
-            resume_path=args.resume or str(paths["latest_checkpoint"]),
             dataset_version=config.get("dataset_version"),
             config=config,
             log_dir=paths["tensorboard"],
