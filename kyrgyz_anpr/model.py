@@ -16,6 +16,12 @@ class Resnet18(BackboneTemplate):
         return timm.create_model("resnet18", pretrained=pretrained, **kwargs)
 
 
+class Resnet50(BackboneTemplate):
+    @classmethod
+    def create(cls, pretrained=False, **kwargs):
+        return timm.create_model("resnet50", pretrained=pretrained, **kwargs)
+
+
 class VitTiny(BackboneTemplate):
     @classmethod
     def create(cls, pretrained=False, **kwargs):
@@ -31,6 +37,8 @@ def get_model_template(model_name) -> BackboneTemplate:
     """Return the concrete preprocessing config for a supported model."""
     if model_name == "resnet18":
         return Resnet18()
+    elif model_name == "resnet50":
+        return Resnet50()
     elif model_name == "vit_tiny_patch16_224":
         return VitTiny()
     else:
@@ -43,7 +51,7 @@ def get_model_template(model_name) -> BackboneTemplate:
 class VisionBackbone(nn.Module):
     """Minimal timm-backed vision backbone for common CNN/Transformer models."""
 
-    DEFAULT_MODELS = ("resnet18", "vit_tiny_patch16_224")
+    DEFAULT_MODELS = ("resnet18", "resnet50", "vit_tiny_patch16_224")
 
     def __init__(
         self,
@@ -71,6 +79,13 @@ class VisionBackbone(nn.Module):
 
         if model_name == "resnet18":
             self.backbone = Resnet18.create(
+                pretrained=pretrained,
+                in_chans=in_chans,
+                num_classes=0,
+                features_only=features_only,
+            )
+        elif model_name == "resnet50":
+            self.backbone = Resnet50.create(
                 pretrained=pretrained,
                 in_chans=in_chans,
                 num_classes=0,

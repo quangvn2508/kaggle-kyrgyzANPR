@@ -35,6 +35,16 @@ def test_backbone_rejects_invalid_model_name():
         raise AssertionError("Expected ValueError for invalid model name")
 
 
+def test_resnet50_backbone_is_available():
+    model = VisionBackbone(model_name="resnet50", pretrained=False)
+    model.eval()
+
+    with torch.no_grad():
+        features = model(torch.randn(1, 3, 32, 32))
+
+    assert features.shape == (1, 2048)
+
+
 def test_vit_preprocessing_pads_non_divisible_input():
     model = VisionBackbone(model_name="vit_tiny_patch16_224", pretrained=False)
     image = Image.new("RGB", (16, 16), color=(10, 20, 30))

@@ -86,6 +86,9 @@ The configuration file contains the dataset, model, and optimization settings
 for that experiment. Checkpoints and TensorBoard logs are derived from the
 config location, so the experiment directory contains the complete run:
 
+Supported backbones are `resnet18`, `resnet50`, and
+`vit_tiny_patch16_224`.
+
 ```text
 experiments/my_experiment/
 ├── config.yaml
