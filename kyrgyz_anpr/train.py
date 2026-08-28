@@ -173,6 +173,19 @@ def _seed_everything(seed=42):
         torch.cuda.manual_seed_all(seed)
 
 
+def apply_backbone_freeze_policy(model, current_epoch, freeze_epochs=0):
+    """Freeze the pretrained backbone for the first N epochs and then release it."""
+    backbone = getattr(model, "backbone", None)
+    if backbone is None:
+        return
+
+    if freeze_epochs <= 0:
+        backbone.requires_grad_(True)
+        return
+
+    backbone.requires_grad_(current_epoch >= freeze_epochs)
+
+
 def _git_commit():
     try:
         return subprocess.check_output(
@@ -260,6 +273,7 @@ def train(
     workers=4,
     learning_rate=3e-4,
     weight_decay=1e-4,
+    freeze_backbone_epochs=0,
 ):
     _seed_everything(seed)
     if not len(train_dataset):
@@ -312,7 +326,12 @@ def train(
     model.to(DEVICE)
 
     for epoch in range(start_epoch, epochs):
-        print(f"\nEpoch {epoch + 1}/{epochs}")
+        apply_backbone_freeze_policy(model, epoch, freeze_backbone_epochs)
+
+        if freeze_backbone_epochs > 0 and epoch < freeze_backbone_epochs:
+            print(f"\nEpoch {epoch + 1}/{epochs} - backbone frozen")
+        else:
+            print(f"\nEpoch {epoch + 1}/{epochs}")
 
         train_loss = train_one_epoch(
             model,
@@ -559,4 +578,5 @@ if __name__ == "__main__":
             workers=config.get("workers", 4),
             learning_rate=config.get("learning_rate", 3e-4),
             weight_decay=config.get("weight_decay", 1e-4),
+            freeze_backbone_epochs=config.get("freeze_backbone_epochs", 0),
         )

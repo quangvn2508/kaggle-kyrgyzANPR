@@ -12,6 +12,7 @@ hidden_size: 64
 batch_size: 32
 workers: 4
 epochs: 10
+freeze_backbone_epochs: 0
 seed: 42
 learning_rate: 0.0003
 weight_decay: 0.0001

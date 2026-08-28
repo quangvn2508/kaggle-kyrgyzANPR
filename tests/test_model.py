@@ -6,6 +6,7 @@ from kyrgyz_anpr.charset import TOKENS, VOCAB, decode, encode
 from kyrgyz_anpr.config import experiment_paths, load_experiment_config
 from kyrgyz_anpr.model import OCRModel, VisionBackbone
 from kyrgyz_anpr.train import (
+    apply_backbone_freeze_policy,
     build_run_metadata,
     evaluate,
     evaluate_predictions,
@@ -110,6 +111,18 @@ def test_training_smoke_loop_runs_on_synthetic_data(tmp_path):
 
     loss = train_one_epoch(model, loader, optimizer)
     assert torch.isfinite(torch.tensor(loss))
+
+
+def test_backbone_freeze_policy_freezes_only_the_pretrained_backbone():
+    model = OCRModel(model_name="resnet18", pretrained=False)
+
+    apply_backbone_freeze_policy(model, current_epoch=0, freeze_epochs=2)
+    assert not any(param.requires_grad for param in model.backbone.parameters())
+    assert any(param.requires_grad for param in model.bilstm.parameters())
+    assert any(param.requires_grad for param in model.linear.parameters())
+
+    apply_backbone_freeze_policy(model, current_epoch=2, freeze_epochs=2)
+    assert all(param.requires_grad for param in model.backbone.parameters())
 
 
 def test_ctc_decode_removes_repeated_characters_and_blanks():
