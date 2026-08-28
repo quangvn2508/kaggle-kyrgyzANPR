@@ -15,7 +15,7 @@ from tqdm import tqdm
 from kyrgyz_anpr.augmentation import VisionAugmentation
 from kyrgyz_anpr.charset import TOKENS, decode
 from kyrgyz_anpr.config import experiment_paths, load_experiment_config
-from kyrgyz_anpr.dataset import ANPRDataset, license_plate_collate_fn
+from kyrgyz_anpr.dataset import ANPRDataset, aspect_ratio_sampler, license_plate_collate_fn
 from kyrgyz_anpr.model import OCRModel
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -267,10 +267,13 @@ def train(
     if not len(val_dataset):
         raise ValueError("Validation dataset is empty.")
 
+    sampler = aspect_ratio_sampler(train_dataset)
+
     train_loader = DataLoader(
         train_dataset,
         batch_size=batch_size,
-        shuffle=True,
+        shuffle=sampler is None,
+        sampler=sampler,
         num_workers=workers,
         collate_fn=license_plate_collate_fn,
     )

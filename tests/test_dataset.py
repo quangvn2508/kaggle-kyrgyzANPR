@@ -8,6 +8,7 @@ from kyrgyz_anpr.augmentation import VisionAugmentation
 from kyrgyz_anpr.charset import VOCAB
 from kyrgyz_anpr.dataset import (
     ANPRDataset,
+    aspect_ratio_sampler,
     generate_split_manifest,
     is_valid_plate_label,
     normalize_plate_label,
@@ -112,6 +113,28 @@ def test_plate_label_format_allows_optional_region_prefix():
     assert is_valid_plate_label("<KG>B3470C")
     assert not is_valid_plate_label("1<KG>203ABS")
     assert not is_valid_plate_label("01<KG>20A")
+
+
+def test_aspect_ratio_sampler_oversamples_target_group(tmp_path):
+    data_root = tmp_path
+    train_dir = data_root / "train"
+    train_dir.mkdir()
+    rows = [
+        ("double_a.png", (18, 10)),
+        ("double_b.png", (19, 10)),
+        ("wide.png", (48, 10)),
+    ]
+    for filename, size in rows:
+        make_image(train_dir / filename, size=size)
+    (data_root / "train.csv").write_text(
+        "path,label\n" + "\n".join(f"{filename},AB12" for filename, _ in rows) + "\n",
+        encoding="utf-8",
+    )
+
+    dataset = ANPRDataset(data_root)
+    sampler = aspect_ratio_sampler(dataset, target_ratio=1.8, tolerance=0.1, target_weight=4.0)
+
+    assert list(sampler.weights) == [4.0, 4.0, 1.0]
 
 
 def test_validate_dataset_detects_bad_rows_and_duplicates(tmp_path):

@@ -94,6 +94,10 @@ experiments/my_experiment/
 └── tensorboard/
 ```
 
+Training automatically oversamples suspected double-line images near aspect
+ratio `1.8`. The sampler uses a `0.15` tolerance and gives matching images
+`3x` sampling weight while keeping validation sampling unchanged.
+
 Re-running the same command resumes from `latest.pt` when it exists. Use
 `--resume` to select a different checkpoint.
 

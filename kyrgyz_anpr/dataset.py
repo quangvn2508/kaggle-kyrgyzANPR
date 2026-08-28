@@ -7,6 +7,7 @@ from collections import defaultdict
 import pandas as pd
 import torch
 from PIL import Image, UnidentifiedImageError
+from torch.utils.data import Subset, WeightedRandomSampler
 from torchvision import transforms
 
 from .charset import KG_TOKEN, VOCAB, encode
@@ -292,6 +293,32 @@ def license_plate_collate_fn(batch):
     return images, sequences
 
 
+def aspect_ratio_sampler(
+    dataset,
+    target_ratio=1.8,
+    tolerance=0.15,
+    target_weight=3.0,
+):
+    """Build a replacement sampler that oversamples a ratio band.
+
+    Supports both ``ANPRDataset`` and ``random_split`` subsets of it.
+    """
+    if tolerance < 0 or target_weight < 1:
+        raise ValueError("tolerance must be non-negative and target_weight >= 1")
+
+    base_dataset = dataset.dataset if isinstance(dataset, Subset) else dataset
+    selected_indices = dataset.indices if isinstance(dataset, Subset) else range(len(dataset))
+    weights = []
+    for index in selected_indices:
+        ratio = base_dataset.aspect_ratios[index]
+        selected = abs(ratio - target_ratio) <= tolerance
+        weights.append(target_weight if selected else 1.0)
+
+    if not weights:
+        raise ValueError("Cannot create an aspect-ratio sampler for an empty dataset")
+    return WeightedRandomSampler(weights, num_samples=len(weights), replacement=True)
+
+
 def _preprocess_license_plate(plate_number, strict=False) -> torch.Tensor:
     """Preprocess license plate number to a canonical format."""
     if strict and not is_valid_plate_label(plate_number):
@@ -330,6 +357,7 @@ class ANPRDataset:
         self.csv_path = csv_path
 
         self.items = []  # list of (filename, plate_number)
+        self.aspect_ratios = []
 
         df = pd.read_csv(csv_path, dtype=str, keep_default_na=False, header=0)
         path_col = "path"
@@ -340,6 +368,12 @@ class ANPRDataset:
             plate_number = _preprocess_license_plate(plate_number, strict=strict_labels)
             if filename:
                 self.items.append((filename, plate_number))
+                image_path = os.path.join(self.data_root, self.mode, filename)
+                if not os.path.exists(image_path):
+                    image_path = os.path.join(self.data_root, filename)
+                with Image.open(image_path) as image:
+                    width, height = image.size
+                self.aspect_ratios.append(width / height)
 
     def _apply_resize(self, image):
         """Resize image to the configured `target_size` (height, width).
