@@ -8,10 +8,10 @@ from kyrgyz_anpr.augmentation import VisionAugmentation
 from kyrgyz_anpr.charset import VOCAB
 from kyrgyz_anpr.dataset import (
     ANPRDataset,
-    aspect_ratio_sampler,
     generate_split_manifest,
     is_valid_plate_label,
     normalize_plate_label,
+    split_dataset_by_plate_type,
     validate_dataset,
 )
 
@@ -115,10 +115,11 @@ def test_plate_label_format_allows_optional_region_prefix():
     assert not is_valid_plate_label("01<KG>20A")
 
 
-def test_aspect_ratio_sampler_oversamples_target_group(tmp_path):
+def test_split_dataset_by_plate_type_keeps_subset_structure(tmp_path):
     data_root = tmp_path
     train_dir = data_root / "train"
     train_dir.mkdir()
+
     rows = [
         ("double_a.png", (18, 10)),
         ("double_b.png", (19, 10)),
@@ -131,10 +132,12 @@ def test_aspect_ratio_sampler_oversamples_target_group(tmp_path):
         encoding="utf-8",
     )
 
-    dataset = ANPRDataset(data_root)
-    sampler = aspect_ratio_sampler(dataset, target_ratio=1.8, tolerance=0.1, target_weight=4.0)
+    full_dataset = ANPRDataset(data_root)
+    grouped = split_dataset_by_plate_type(full_dataset, target_ratio=1.8, tolerance=0.1)
 
-    assert list(sampler.weights) == [4.0, 4.0, 1.0]
+    assert set(grouped) == {"double_line", "single_line"}
+    assert len(grouped["double_line"]) == 2
+    assert len(grouped["single_line"]) == 1
 
 
 def test_validate_dataset_detects_bad_rows_and_duplicates(tmp_path):

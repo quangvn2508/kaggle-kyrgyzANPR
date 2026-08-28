@@ -17,7 +17,6 @@ from kyrgyz_anpr.charset import TOKENS, decode
 from kyrgyz_anpr.config import experiment_paths, load_experiment_config
 from kyrgyz_anpr.dataset import (
     ANPRDataset,
-    aspect_ratio_sampler,
     license_plate_collate_fn,
     split_dataset_by_plate_type,
 )
@@ -340,13 +339,10 @@ def train(
     if not len(val_dataset):
         raise ValueError("Validation dataset is empty.")
 
-    sampler = aspect_ratio_sampler(train_dataset)
-
     train_loader = DataLoader(
         train_dataset,
         batch_size=batch_size,
-        shuffle=sampler is None,
-        sampler=sampler,
+        shuffle=True,
         num_workers=workers,
         collate_fn=license_plate_collate_fn,
     )

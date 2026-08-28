@@ -7,7 +7,7 @@ from collections import defaultdict
 import pandas as pd
 import torch
 from PIL import Image, UnidentifiedImageError
-from torch.utils.data import Subset, WeightedRandomSampler
+from torch.utils.data import Subset
 from torchvision import transforms
 
 from .charset import KG_TOKEN, VOCAB, encode
@@ -316,32 +316,6 @@ def split_dataset_by_plate_type(dataset, target_ratio=1.8, tolerance=0.15):
         for plate_type, indices in grouped.items()
         if indices
     }
-
-
-def aspect_ratio_sampler(
-    dataset,
-    target_ratio=1.8,
-    tolerance=0.15,
-    target_weight=3.0,
-):
-    """Build a replacement sampler that oversamples a ratio band.
-
-    Supports both ``ANPRDataset`` and ``random_split`` subsets of it.
-    """
-    if tolerance < 0 or target_weight < 1:
-        raise ValueError("tolerance must be non-negative and target_weight >= 1")
-
-    base_dataset = dataset.dataset if isinstance(dataset, Subset) else dataset
-    selected_indices = dataset.indices if isinstance(dataset, Subset) else range(len(dataset))
-    weights = []
-    for index in selected_indices:
-        ratio = base_dataset.aspect_ratios[index]
-        selected = abs(ratio - target_ratio) <= tolerance
-        weights.append(target_weight if selected else 1.0)
-
-    if not weights:
-        raise ValueError("Cannot create an aspect-ratio sampler for an empty dataset")
-    return WeightedRandomSampler(weights, num_samples=len(weights), replacement=True)
 
 
 def _preprocess_license_plate(plate_number, strict=False) -> torch.Tensor:
