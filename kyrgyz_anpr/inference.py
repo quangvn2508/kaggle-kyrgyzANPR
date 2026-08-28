@@ -6,7 +6,7 @@ import torch
 from PIL import Image
 from torchvision.transforms.functional import pil_to_tensor, resize
 
-from .charset import BLANK, VOCAB, decode
+from .charset import BLANK, TOKENS, decode
 from .model import OCRModel
 from .train import DEVICE
 
@@ -26,8 +26,8 @@ def _decode_with_confidence(logits):
     confidences = []
     previous = None
     for index, probability in zip(best_indices, probabilities):
-        if index != BLANK and index != previous and index <= len(VOCAB):
-            characters.append(VOCAB[index - 1])
+        if index != BLANK and index != previous and index <= len(TOKENS):
+            characters.append(TOKENS[index - 1])
             confidences.append(float(probability[index]))
         previous = index
     text = decode(best_indices)
@@ -43,7 +43,7 @@ def _model_from_checkpoint(checkpoint):
         pretrained=False,
         img_size=tuple(model_config.get("img_size", (64, 288))),
         hidden_size=model_config.get("hidden_size") or 64,
-        num_classes=model_config.get("num_classes") or len(VOCAB) + 1,
+        num_classes=model_config.get("num_classes") or len(TOKENS) + 1,
     )
 
 

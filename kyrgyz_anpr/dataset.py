@@ -9,7 +9,7 @@ import torch
 from PIL import Image, UnidentifiedImageError
 from torchvision import transforms
 
-from .charset import VOCAB, encode
+from .charset import KG_TOKEN, VOCAB, encode
 
 logger = logging.getLogger(__name__)
 
@@ -32,15 +32,16 @@ def normalize_plate_label(plate_number: str) -> str:
     Rules:
     - trim leading/trailing whitespace
     - uppercase all characters
-    - replace the ``<KG>`` marker with ``KG``
+    - preserve the ``<KG>`` marker as one semantic token
     - drop whitespace and punctuation unsupported by the OCR vocabulary
     - keep only the digits and uppercase letters defined in ``kyrgyz_anpr.charset``
     """
     if plate_number is None:
         return ""
 
-    normalized = plate_number.strip().upper().replace("<KG>", "KG")
-    normalized = "".join(ch for ch in normalized if ch in VOCAB)
+    normalized = plate_number.strip().upper().replace("<KG>", "\x00")
+    normalized = "".join(ch for ch in normalized if ch in VOCAB or ch == "\x00")
+    normalized = normalized.replace("\x00", KG_TOKEN)
     return normalized
 
 

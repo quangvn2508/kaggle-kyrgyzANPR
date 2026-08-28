@@ -2,7 +2,7 @@ import timm
 import torch
 from torch import nn
 
-from .charset import VOCAB
+from .charset import TOKENS
 
 
 class BackboneTemplate:
@@ -118,7 +118,7 @@ class OCRModel(nn.Module):
         self.hidden_size = hidden_size
         self.model_name = model_name
         if num_classes is None:
-            num_classes = len(VOCAB) + 1
+            num_classes = len(TOKENS) + 1
         self.num_classes = num_classes
 
         self.backbone = VisionBackbone(

@@ -13,7 +13,7 @@ from torch.utils.data import DataLoader, random_split
 from tqdm import tqdm
 
 from kyrgyz_anpr.augmentation import VisionAugmentation
-from kyrgyz_anpr.charset import VOCAB, decode
+from kyrgyz_anpr.charset import TOKENS, decode
 from kyrgyz_anpr.config import experiment_paths, load_experiment_config
 from kyrgyz_anpr.dataset import ANPRDataset, license_plate_collate_fn
 from kyrgyz_anpr.model import OCRModel
@@ -200,7 +200,7 @@ def build_run_metadata(model, seed=42, dataset_version=None, config=None):
             "hidden_size": getattr(model, "hidden_size", None),
             "num_classes": getattr(model, "num_classes", None),
         },
-        "vocabulary": VOCAB,
+        "vocabulary": list(TOKENS),
         "preprocessing": {"target_size": [64, 288], "normalization": "imagenet"},
         "config": config or {},
     }
@@ -505,7 +505,7 @@ if __name__ == "__main__":
         pretrained=config.get("pretrained", True),
         img_size=tuple(config.get("target_size", (64, 288))),
         hidden_size=config.get("hidden_size", 64),
-        num_classes=len(VOCAB) + 1,
+        num_classes=len(TOKENS) + 1,
     )
 
     dataset = ANPRDataset(

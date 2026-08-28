@@ -103,7 +103,7 @@ def test_dataset_handles_header(tmp_path):
 
 
 def test_normalize_plate_label_uses_canonical_dataset_schema():
-    assert normalize_plate_label("  <kg>ab-12  ") == "KGAB12"
+    assert normalize_plate_label("  <kg>ab-12  ") == "<KG>AB12"
     assert VOCAB == "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 

@@ -2,7 +2,7 @@ import torch
 from PIL import Image
 from torchvision.transforms.functional import to_tensor
 
-from kyrgyz_anpr.charset import VOCAB, decode
+from kyrgyz_anpr.charset import TOKENS, VOCAB, decode, encode
 from kyrgyz_anpr.config import experiment_paths, load_experiment_config
 from kyrgyz_anpr.model import OCRModel, VisionBackbone
 from kyrgyz_anpr.train import (
@@ -58,7 +58,13 @@ def test_ocr_model_outputs_class_logits():
 
 def test_ocr_model_uses_vocab_size_by_default():
     model = OCRModel(model_name="resnet18", pretrained=False)
-    assert model.num_classes == len(VOCAB) + 1
+    assert model.num_classes == len(TOKENS) + 1
+
+
+def test_kg_is_encoded_and_decoded_as_one_token():
+    encoded = encode("01<KG>203ABS")
+    assert len(encoded) == 9
+    assert decode(encoded) == "01<KG>203ABS"
 
 
 def test_training_smoke_loop_runs_on_synthetic_data(tmp_path):
@@ -192,7 +198,7 @@ def test_checkpoint_round_trip_preserves_training_state_and_metadata(tmp_path):
     assert state["epoch"] == 3
     assert state["best_val_loss"] == 0.25
     assert state["metadata"]["dataset_version"] == "dataset-v1"
-    assert state["metadata"]["vocabulary"] == VOCAB
+    assert state["metadata"]["vocabulary"] == list(TOKENS)
 
 
 class OCRDatasetForTest(torch.utils.data.Dataset):

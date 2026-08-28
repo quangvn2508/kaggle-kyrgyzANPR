@@ -37,7 +37,7 @@ Label normalization rules:
 
 - trim whitespace around the label
 - convert the label to uppercase
-- replace the `"<KG>"` marker with `"KG"`
+- preserve the `"<KG>"` marker as one semantic OCR token
 - remove unsupported punctuation and whitespace
 - keep only characters from the OCR vocabulary in `kyrgyz_anpr/charset.py`
 
@@ -47,8 +47,9 @@ The supported characters are:
 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ
 ```
 
-This means labels are stored in a canonical form without separators or
-unsupported punctuation, for example `"<kg>ab-12"` becomes `"KGAB12"`.
+The model vocabulary treats `<KG>` as one token, so `"<kg>ab-12"` becomes
+`"<KG>AB12"` internally. The submission formatter preserves the token as
+`<KG>`.
 
 Example CSV (header):
 
