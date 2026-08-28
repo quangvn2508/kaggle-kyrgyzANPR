@@ -496,6 +496,10 @@ def parse_args():
 
 if __name__ == "__main__":
     args = parse_args()
+    if DEVICE.type == "cuda":
+        print(f"Using device: {DEVICE} ({torch.cuda.get_device_name(DEVICE)})")
+    else:
+        print(f"Using device: {DEVICE}")
     config = load_experiment_config(args.config)
     required = ("mode", "data_root", "epochs", "seed", "model_name")
     missing = [key for key in required if key not in config]
