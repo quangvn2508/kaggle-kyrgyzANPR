@@ -342,13 +342,11 @@ def train_plate_type_split(
         raise ValueError("No examples were found for the configured plate type split.")
 
     batch_size = config.get("batch_size", 32)
-    target_batch_count = max(
-        1,
-        min(
-            max(len(spec["train_subset"]) // batch_size for spec in model_specs),
-            max(1, min(len(spec["train_subset"]) // batch_size for spec in model_specs)),
-        ),
-    )
+    balance_plate_type_updates = config.get("balance_plate_type_updates", True)
+    target_batch_count = None
+    if balance_plate_type_updates:
+        batch_counts = [max(1, len(spec["train_subset"]) // batch_size) for spec in model_specs]
+        target_batch_count = max(1, min(batch_counts))
 
     for epoch in range(config["epochs"]):
         print(f"\nGlobal epoch {epoch + 1}/{config['epochs']}")
@@ -361,7 +359,12 @@ def train_plate_type_split(
             val_subset = spec["val_subset"]
             target_size = spec["target_size"]
 
-            train_subset = _balance_train_subset(train_subset, batch_size=batch_size, target_batch_count=target_batch_count)
+            if balance_plate_type_updates:
+                train_subset = _balance_train_subset(
+                    train_subset,
+                    batch_size=batch_size,
+                    target_batch_count=target_batch_count,
+                )
             writer = None
             if log_dir is not None:
                 from torch.utils.tensorboard import SummaryWriter

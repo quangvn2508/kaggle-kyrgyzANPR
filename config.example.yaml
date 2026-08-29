@@ -11,6 +11,7 @@ target_size: [64, 288]
 double_line_target_size: [64, 128]
 single_line_target_size: [64, 288]
 plate_type_split: true
+balance_plate_type_updates: true
 hidden_size: 64
 batch_size: 32
 workers: 4
