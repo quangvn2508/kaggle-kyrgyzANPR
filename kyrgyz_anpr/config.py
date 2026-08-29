@@ -149,30 +149,6 @@ class ExperimentConfig(BaseModel):
             "weight_decay": self.optimizer.weight_decay,
         }
 
-    def __iter__(self):
-        return iter(self._flat_dict())
-
-    def __len__(self):
-        return len(self._flat_dict())
-
-    def __getitem__(self, key):
-        return self._flat_dict()[key]
-
-    def keys(self):
-        return self._flat_dict().keys()
-
-    def items(self):
-        return self._flat_dict().items()
-
-    def values(self):
-        return self._flat_dict().values()
-
-    def get(self, key, default=None):
-        return self._flat_dict().get(key, default)
-
-    def __contains__(self, key):
-        return key in self._flat_dict()
-
     @property
     def flattened(self):
         return self._flat_dict()

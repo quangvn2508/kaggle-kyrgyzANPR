@@ -3,7 +3,7 @@ from PIL import Image
 from torchvision.transforms.functional import to_tensor
 
 from kyrgyz_anpr.charset import TOKENS, VOCAB, decode, encode
-from kyrgyz_anpr.config import experiment_paths, load_experiment_config
+from kyrgyz_anpr.config import ExperimentConfig, experiment_paths, load_experiment_config
 from kyrgyz_anpr.dataset import classify_plate_type
 from kyrgyz_anpr.model import OCRModel, VisionBackbone
 from kyrgyz_anpr.train import (
@@ -183,9 +183,9 @@ def test_evaluate_can_return_loss_and_decoding_metrics():
 
 def test_named_experiment_config_is_loaded():
     config = load_experiment_config("config.example.yaml")
-    assert config["model_name"] == "resnet18"
-    assert config["workers"] == 4
-    assert config["pretrained"] is True
+    assert config.model.name == "resnet18"
+    assert config.training.workers == 4
+    assert config.model.pretrained is True
 
 
 def test_grouped_experiment_config_is_normalized(tmp_path):
@@ -223,15 +223,15 @@ optimizer:
     )
 
     config = load_experiment_config(config_path)
-    assert config["data_root"] == "./data"
-    assert config["dataset_version"] == "local-v1"
-    assert config["model_name"] == "resnet18"
-    assert config["target_size"] == [64, 288]
-    assert config["double_line_target_size"] == [64, 128]
-    assert config["single_line_target_size"] == [64, 288]
-    assert config["epochs"] == 10
-    assert config["learning_rate"] == 0.0003
-    assert config["weight_decay"] == 0.0001
+    assert config.data.root == "./data"
+    assert config.data.dataset_version == "local-v1"
+    assert config.model.name == "resnet18"
+    assert tuple(config.model.target_size) == (64, 288)
+    assert tuple(config.model.double_line_target_size) == (64, 128)
+    assert tuple(config.model.single_line_target_size) == (64, 288)
+    assert config.training.epochs == 10
+    assert config.optimizer.learning_rate == 0.0003
+    assert config.optimizer.weight_decay == 0.0001
 
 
 def test_experiment_paths_keep_outputs_beside_config(tmp_path):
@@ -271,22 +271,34 @@ def test_split_training_writes_tensorboard_logs_for_each_model(tmp_path):
     (data_root / "train.csv").write_text(csv_rows, encoding="utf-8")
 
     log_dir = tmp_path / "tb_logs"
+    config = ExperimentConfig.from_document(
+        {
+            "mode": "train",
+            "data": {"root": str(data_root), "dataset_version": "local-v1"},
+            "model": {
+                "name": "resnet18",
+                "pretrained": False,
+                "target_size": [64, 288],
+                "double_line_target_size": [64, 288],
+                "single_line_target_size": [64, 160],
+                "plate_type_split": True,
+                "balance_plate_type_updates": True,
+                "hidden_size": 64,
+            },
+            "training": {
+                "epochs": 1,
+                "batch_size": 1,
+                "workers": 1,
+                "freeze_backbone_epochs": 0,
+                "seed": 7,
+            },
+            "optimizer": {"learning_rate": 1e-4, "weight_decay": 1e-4},
+        }
+    )
     train_plate_type_split(
         data_root=str(data_root),
         transform=None,
-        config={
-            "model_name": "resnet18",
-            "pretrained": False,
-            "target_size": [64, 288],
-            "double_line_target_size": [64, 288],
-            "single_line_target_size": [64, 160],
-            "epochs": 1,
-            "batch_size": 1,
-            "workers": 0,
-            "learning_rate": 1e-4,
-            "weight_decay": 1e-4,
-            "freeze_backbone_epochs": 0,
-        },
+        config=config,
         checkpoint_dir=str(tmp_path / "checkpoints"),
         log_dir=str(log_dir),
         seed=7,

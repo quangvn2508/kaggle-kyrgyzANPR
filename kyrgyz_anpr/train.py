@@ -191,11 +191,14 @@ def apply_backbone_freeze_policy(model, current_epoch, freeze_epochs=0):
 
 
 def _plate_type_target_size(config, plate_type, fallback=(64, 288)):
-    target_size = config.get(f"{plate_type}_target_size") or config.get("target_size") or fallback
-    if isinstance(target_size, list):
-        target_size = tuple(target_size)
-    if isinstance(target_size, tuple):
-        return target_size
+    if plate_type == "double_line":
+        target_size = config.model.double_line_target_size
+    elif plate_type == "single_line":
+        target_size = config.model.single_line_target_size
+    else:
+        target_size = config.model.target_size
+    if not target_size:
+        target_size = fallback
     return tuple(target_size)
 
 
@@ -296,7 +299,7 @@ def train_plate_type_split(
     strict_labels=True,
 ):
     model_specs = []
-    default_target = tuple(config.get("target_size", (64, 288)))
+    default_target = tuple(config.model.target_size)
     for plate_type in ("double_line", "single_line"):
         target_size = _plate_type_target_size(config, plate_type, default_target)
         dataset = ANPRDataset(
@@ -324,16 +327,16 @@ def train_plate_type_split(
             generator=torch.Generator().manual_seed(seed),
         )
         model = OCRModel(
-            model_name=config["model_name"],
-            pretrained=config.get("pretrained", True),
+            model_name=config.model.name,
+            pretrained=config.model.pretrained,
             img_size=target_size,
-            hidden_size=config.get("hidden_size", 64),
+            hidden_size=config.model.hidden_size,
             num_classes=len(TOKENS) + 1,
         )
         optimizer = torch.optim.AdamW(
             model.parameters(),
-            lr=config.get("learning_rate", 3e-4),
-            weight_decay=config.get("weight_decay", 1e-4),
+            lr=config.optimizer.learning_rate,
+            weight_decay=config.optimizer.weight_decay,
         )
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="min")
         model_specs.append(
@@ -360,15 +363,15 @@ def train_plate_type_split(
                 log_dir=os.path.join(log_dir, spec["plate_type"])
             )
 
-    batch_size = config.get("batch_size", 32)
-    balance_plate_type_updates = config.get("balance_plate_type_updates", True)
+    batch_size = config.training.batch_size
+    balance_plate_type_updates = config.model.balance_plate_type_updates
     target_batch_count = None
     if balance_plate_type_updates:
         batch_counts = [max(1, len(spec["train_subset"]) // batch_size) for spec in model_specs]
         target_batch_count = max(1, max(batch_counts))
 
-    for epoch in range(config["epochs"]):
-        print(f"\nGlobal epoch {epoch + 1}/{config['epochs']}")
+    for epoch in range(config.training.epochs):
+        print(f"\nGlobal epoch {epoch + 1}/{config.training.epochs}")
         for spec in model_specs:
             plate_type = spec["plate_type"]
             model = spec["model"]
@@ -395,28 +398,30 @@ def train_plate_type_split(
                 train_subset,
                 batch_size=batch_size,
                 shuffle=True,
-                num_workers=config.get("workers", 4),
+                num_workers=config.training.workers,
                 collate_fn=license_plate_collate_fn,
             )
             val_loader = DataLoader(
                 val_subset,
-                batch_size=config.get("batch_size", 32),
+                batch_size=config.training.batch_size,
                 shuffle=False,
-                num_workers=config.get("workers", 4),
+                num_workers=config.training.workers,
                 collate_fn=license_plate_collate_fn,
             )
 
-            apply_backbone_freeze_policy(model, epoch, config.get("freeze_backbone_epochs", 0))
+            apply_backbone_freeze_policy(model, epoch, config.training.freeze_backbone_epochs)
             train_loss = train_one_epoch(model, train_loader, optimizer)
             validation_metrics = evaluate(model, val_loader, return_metrics=True)
             val_loss = validation_metrics["loss"]
             scheduler.step(val_loss)
 
+            metadata_config = config._flat_dict()
+            metadata_config["plate_type"] = plate_type
             metadata = build_run_metadata(
                 model,
                 seed=seed,
-                dataset_version=config.get("dataset_version"),
-                config={**config, "plate_type": plate_type},
+                dataset_version=config.data.dataset_version,
+                config=metadata_config,
             )
             if checkpoint_dir is not None:
                 plate_checkpoint_dir = os.path.join(checkpoint_dir, plate_type)
@@ -744,40 +749,45 @@ if __name__ == "__main__":
     else:
         print(f"Using device: {DEVICE}")
     config = load_experiment_config(args.config)
-    required = ("mode", "data_root", "epochs", "seed", "model_name")
-    missing = [key for key in required if key not in config]
-    if missing:
-        raise ValueError(f"Missing required configuration values: {', '.join(missing)}")
+    required = (
+        config.mode,
+        config.data.root,
+        config.training.epochs,
+        config.training.seed,
+        config.model.name,
+    )
+    if any(value is None for value in required):
+        raise ValueError("Missing required configuration values.")
     paths = experiment_paths(args.config)
-    _seed_everything(config["seed"])
+    _seed_everything(config.training.seed)
     model = OCRModel(
-        model_name=config["model_name"],
-        pretrained=config.get("pretrained", True),
-        img_size=tuple(config.get("target_size", (64, 288))),
-        hidden_size=config.get("hidden_size", 64),
+        model_name=config.model.name,
+        pretrained=config.model.pretrained,
+        img_size=tuple(config.model.target_size),
+        hidden_size=config.model.hidden_size,
         num_classes=len(TOKENS) + 1,
     )
 
     dataset = ANPRDataset(
-        data_root=config["data_root"],
+        data_root=config.data.root,
         transform=VisionAugmentation(),
-        target_size=tuple(config.get("target_size", (64, 288))),
+        target_size=tuple(config.model.target_size),
         strict_labels=True,
     )
 
-    if config.get("plate_type_split", False):
+    if config.model.plate_type_split:
         train_plate_type_split(
-            data_root=config["data_root"],
+            data_root=config.data.root,
             transform=VisionAugmentation(),
             config=config,
             checkpoint_dir=paths["directory"],
             log_dir=paths["tensorboard"],
-            seed=config["seed"],
+            seed=config.training.seed,
             strict_labels=True,
         )
         raise SystemExit(0)
 
-    if config.get("mode", "train") == "eval":
+    if config.mode == "eval":
         checkpoint_path = Path(args.checkpoint) if args.checkpoint else paths["best_checkpoint"]
         if not checkpoint_path.exists():
             raise ValueError(f"Checkpoint not found: {checkpoint_path}")
@@ -786,9 +796,9 @@ if __name__ == "__main__":
         model.to(DEVICE)
         loader = DataLoader(
             dataset,
-            batch_size=config.get("batch_size", 32),
+            batch_size=config.training.batch_size,
             shuffle=False,
-            num_workers=config.get("workers", 4),
+            num_workers=config.training.workers,
             collate_fn=license_plate_collate_fn,
         )
         metrics = evaluate_dataset(model, loader)
@@ -797,21 +807,21 @@ if __name__ == "__main__":
         train_dataset, val_dataset = random_split(
             dataset,
             [0.8, 0.2],
-            generator=torch.Generator().manual_seed(config["seed"]),
+            generator=torch.Generator().manual_seed(config.training.seed),
         )
         train(
             model,
             train_dataset,
             val_dataset,
-            epochs=config["epochs"],
-            seed=config["seed"],
+            epochs=config.training.epochs,
+            seed=config.training.seed,
             checkpoint_dir=paths["directory"],
-            dataset_version=config.get("dataset_version"),
+            dataset_version=config.data.dataset_version,
             config=config,
             log_dir=paths["tensorboard"],
-            batch_size=config.get("batch_size", 32),
-            workers=config.get("workers", 4),
-            learning_rate=config.get("learning_rate", 3e-4),
-            weight_decay=config.get("weight_decay", 1e-4),
-            freeze_backbone_epochs=config.get("freeze_backbone_epochs", 0),
+            batch_size=config.training.batch_size,
+            workers=config.training.workers,
+            learning_rate=config.optimizer.learning_rate,
+            weight_decay=config.optimizer.weight_decay,
+            freeze_backbone_epochs=config.training.freeze_backbone_epochs,
         )
