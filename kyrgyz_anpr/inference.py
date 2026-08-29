@@ -24,12 +24,10 @@ def _decode_with_confidence(logits):
     best_indices = probabilities.argmax(dim=-1).tolist()
     characters = []
     confidences = []
-    previous = None
     for index, probability in zip(best_indices, probabilities):
-        if index != BLANK and index != previous and index <= len(TOKENS):
+        if index != BLANK and index <= len(TOKENS):
             characters.append(TOKENS[index - 1])
             confidences.append(float(probability[index]))
-        previous = index
     text = decode(best_indices)
     overall = sum(confidences) / len(confidences) if confidences else 0.0
     return text, confidences, overall

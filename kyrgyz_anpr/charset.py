@@ -23,14 +23,16 @@ def encode(text: str):
 
 
 def decode(indices):
+    """Decode CTC-style indices to text.
+
+    Blank tokens are dropped, but repeated adjacent characters are preserved.
+    This matches plate labels where repeated glyphs like "11", "AA", or "KK"
+    are legitimate and must not be collapsed away.
+    """
     decoded = []
-    previous = None
     for index in indices:
         index = int(index)
         if index == BLANK or index not in idx_to_token:
             continue
-        if index == previous:
-            continue
         decoded.append(idx_to_token[index])
-        previous = index
     return "".join(decoded)

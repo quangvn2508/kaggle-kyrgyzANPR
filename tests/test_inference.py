@@ -9,9 +9,9 @@ class FixedModel(torch.nn.Module):
     def forward(self, images):
         logits = torch.full((images.shape[0], 4, 37), -10.0)
         logits[:, 0, 1] = 10.0
-        logits[:, 1, 1] = 10.0
+        logits[:, 1, 2] = 10.0
         logits[:, 2, 0] = 10.0
-        logits[:, 3, 2] = 10.0
+        logits[:, 3, 0] = 10.0
         return logits
 
 

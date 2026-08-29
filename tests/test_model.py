@@ -131,8 +131,8 @@ def test_backbone_freeze_policy_freezes_only_the_pretrained_backbone():
     assert all(param.requires_grad for param in model.backbone.parameters())
 
 
-def test_ctc_decode_removes_repeated_characters_and_blanks():
-    assert decode([0, 11, 11, 12, 0, 12, 0, 13]) == "ABC"
+def test_ctc_decode_keeps_adjacent_duplicate_characters_and_removes_blanks():
+    assert decode([0, 11, 11, 12, 0, 12, 0, 13]) == "AABBC"
     assert decode([0, 0, 0]) == ""
     assert decode([11, 0, 12, 13]) == "ABC"
 
@@ -149,9 +149,9 @@ def test_evaluate_can_return_loss_and_decoding_metrics():
         def forward(self, images):
             logits = torch.full((images.shape[0], 4, len(VOCAB) + 1), -10.0)
             logits[:, 0, 1] = 10.0
-            logits[:, 1, 1] = 10.0
+            logits[:, 1, 2] = 10.0
             logits[:, 2, 0] = 10.0
-            logits[:, 3, 2] = 10.0
+            logits[:, 3, 0] = 10.0
             return logits
 
     loader = [
