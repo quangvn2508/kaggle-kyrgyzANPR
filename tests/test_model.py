@@ -13,6 +13,7 @@ from kyrgyz_anpr.train import (
     evaluate_predictions,
     save_checkpoint,
     train_one_epoch,
+    train_plate_type_split,
 )
 
 
@@ -183,6 +184,61 @@ def test_experiment_paths_keep_outputs_beside_config(tmp_path):
     assert paths["latest_checkpoint"] == config_path.parent.resolve() / "latest.pt"
     assert paths["best_checkpoint"] == config_path.parent.resolve() / "best.pt"
     assert paths["tensorboard"] == config_path.parent.resolve() / "tensorboard"
+
+
+def test_split_training_writes_tensorboard_logs_for_each_model(tmp_path):
+    data_root = tmp_path / "data"
+    train_dir = data_root / "train"
+    train_dir.mkdir(parents=True)
+
+    for idx, (name, size) in enumerate(
+        [
+            ("double_0.png", (360, 200)),
+            ("double_1.png", (400, 220)),
+            ("single_0.png", (400, 80)),
+            ("single_1.png", (440, 100)),
+        ]
+    ):
+        image = Image.new("RGB", size, color=(idx * 10, idx * 20, idx * 30))
+        image.save(train_dir / name)
+
+    csv_rows = "path,label\n" + "\n".join(
+        [
+            "double_0.png,01<KG>AB12",
+            "double_1.png,02<KG>CD34",
+            "single_0.png,03<KG>EF56",
+            "single_1.png,04<KG>GH78",
+        ]
+    )
+    (data_root / "train.csv").write_text(csv_rows, encoding="utf-8")
+
+    log_dir = tmp_path / "tb_logs"
+    train_plate_type_split(
+        data_root=str(data_root),
+        transform=None,
+        config={
+            "model_name": "resnet18",
+            "pretrained": False,
+            "target_size": [64, 288],
+            "double_line_target_size": [64, 288],
+            "single_line_target_size": [64, 160],
+            "epochs": 1,
+            "batch_size": 1,
+            "workers": 0,
+            "learning_rate": 1e-4,
+            "weight_decay": 1e-4,
+            "freeze_backbone_epochs": 0,
+        },
+        checkpoint_dir=str(tmp_path / "checkpoints"),
+        log_dir=str(log_dir),
+        seed=7,
+        strict_labels=True,
+    )
+
+    assert (log_dir / "double_line").exists()
+    assert (log_dir / "single_line").exists()
+    assert any((log_dir / "double_line").iterdir())
+    assert any((log_dir / "single_line").iterdir())
 
 
 def test_multi_experiment_config_is_rejected(tmp_path):

@@ -263,10 +263,11 @@ def train_plate_type_split(
     transform,
     config,
     checkpoint_dir=None,
+    log_dir=None,
     seed=42,
     strict_labels=True,
 ):
-    plate_type_datasets = {}
+    model_specs = []
     default_target = tuple(config.get("target_size", (64, 288)))
     for plate_type in ("double_line", "single_line"):
         target_size = _plate_type_target_size(config, plate_type, default_target)
@@ -280,22 +281,19 @@ def train_plate_type_split(
         subset = grouped.get(plate_type)
         if subset is None or len(subset) == 0:
             continue
-        plate_type_datasets[plate_type] = subset
+        if len(subset) < 2:
+            print(f"Skipping {plate_type} training: only {len(subset)} sample(s) available.")
+            continue
 
-    if not plate_type_datasets:
-        raise ValueError("No examples were found for the configured plate type split.")
-
-    for plate_type, dataset in plate_type_datasets.items():
+        val_size = max(1, round(len(subset) * 0.2))
+        train_size = len(subset) - val_size
+        if train_size < 1:
+            train_size = 1
+            val_size = len(subset) - train_size
         train_subset, val_subset = random_split(
-            dataset,
-            [0.8, 0.2],
+            subset,
+            [train_size, val_size],
             generator=torch.Generator().manual_seed(seed),
-        )
-        target_size = _plate_type_target_size(config, plate_type, default_target)
-        print(
-            f"\nTraining {plate_type} model: "
-            f"{len(train_subset)} train samples, {len(val_subset)} val samples, "
-            f"target_size={target_size}"
         )
         model = OCRModel(
             model_name=config["model_name"],
@@ -304,23 +302,147 @@ def train_plate_type_split(
             hidden_size=config.get("hidden_size", 64),
             num_classes=len(TOKENS) + 1,
         )
-        plate_checkpoint_dir = None if checkpoint_dir is None else os.path.join(checkpoint_dir, plate_type)
-        train(
-            model,
-            train_subset,
-            val_subset,
-            epochs=config["epochs"],
-            seed=seed,
-            checkpoint_dir=plate_checkpoint_dir,
-            dataset_version=config.get("dataset_version"),
-            config={**config, "plate_type": plate_type},
-            log_dir=None,
-            batch_size=config.get("batch_size", 32),
-            workers=config.get("workers", 4),
-            learning_rate=config.get("learning_rate", 3e-4),
+        optimizer = torch.optim.AdamW(
+            model.parameters(),
+            lr=config.get("learning_rate", 3e-4),
             weight_decay=config.get("weight_decay", 1e-4),
-            freeze_backbone_epochs=config.get("freeze_backbone_epochs", 0),
         )
+        scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="min")
+        model_specs.append(
+            {
+                "plate_type": plate_type,
+                "target_size": target_size,
+                "model": model,
+                "optimizer": optimizer,
+                "scheduler": scheduler,
+                "train_subset": train_subset,
+                "val_subset": val_subset,
+            }
+        )
+
+    if not model_specs:
+        raise ValueError("No examples were found for the configured plate type split.")
+
+    for epoch in range(config["epochs"]):
+        print(f"\nGlobal epoch {epoch + 1}/{config['epochs']}")
+        for spec in model_specs:
+            plate_type = spec["plate_type"]
+            model = spec["model"]
+            optimizer = spec["optimizer"]
+            scheduler = spec["scheduler"]
+            train_subset = spec["train_subset"]
+            val_subset = spec["val_subset"]
+            target_size = spec["target_size"]
+
+            writer = None
+            if log_dir is not None:
+                from torch.utils.tensorboard import SummaryWriter
+
+                writer = SummaryWriter(log_dir=os.path.join(log_dir, plate_type))
+
+            print(
+                f"Training {plate_type} model for epoch {epoch + 1}: "
+                f"train={len(train_subset)}, val={len(val_subset)}, target_size={target_size}"
+            )
+
+            train_loader = DataLoader(
+                train_subset,
+                batch_size=config.get("batch_size", 32),
+                shuffle=True,
+                num_workers=config.get("workers", 4),
+                collate_fn=license_plate_collate_fn,
+            )
+            val_loader = DataLoader(
+                val_subset,
+                batch_size=config.get("batch_size", 32),
+                shuffle=False,
+                num_workers=config.get("workers", 4),
+                collate_fn=license_plate_collate_fn,
+            )
+
+            apply_backbone_freeze_policy(model, epoch, config.get("freeze_backbone_epochs", 0))
+            train_loss = train_one_epoch(model, train_loader, optimizer)
+            validation_metrics = evaluate(model, val_loader, return_metrics=True)
+            val_loss = validation_metrics["loss"]
+            scheduler.step(val_loss)
+
+            metadata = build_run_metadata(
+                model,
+                seed=seed,
+                dataset_version=config.get("dataset_version"),
+                config={**config, "plate_type": plate_type},
+            )
+            if checkpoint_dir is not None:
+                plate_checkpoint_dir = os.path.join(checkpoint_dir, plate_type)
+                os.makedirs(plate_checkpoint_dir, exist_ok=True)
+                checkpoint_path = os.path.join(plate_checkpoint_dir, "latest.pt")
+                save_checkpoint(
+                    model,
+                    optimizer,
+                    epoch + 1,
+                    checkpoint_path,
+                    scheduler=scheduler,
+                    best_val_loss=float("inf"),
+                    metadata={
+                        **metadata,
+                        "metrics": {
+                            "train_loss": train_loss,
+                            "val_loss": val_loss,
+                            "val_exact_accuracy": validation_metrics["exact_accuracy"],
+                            "val_character_accuracy": validation_metrics["character_accuracy"],
+                            "val_character_error_rate": validation_metrics["character_error_rate"],
+                        },
+                    },
+                )
+                if val_loss < float("inf"):
+                    best_path = os.path.join(plate_checkpoint_dir, "best.pt")
+                    save_checkpoint(
+                        model,
+                        optimizer,
+                        epoch + 1,
+                        best_path,
+                        scheduler=scheduler,
+                        best_val_loss=val_loss,
+                        metadata={
+                            **metadata,
+                            "metrics": {
+                                "train_loss": train_loss,
+                                "val_loss": val_loss,
+                                "val_exact_accuracy": validation_metrics["exact_accuracy"],
+                                "val_character_accuracy": validation_metrics["character_accuracy"],
+                                "val_character_error_rate": validation_metrics["character_error_rate"],
+                            },
+                        },
+                    )
+
+            if writer is not None:
+                writer.add_scalar("loss/train", train_loss, epoch + 1)
+                writer.add_scalar("loss/validation", val_loss, epoch + 1)
+                writer.add_scalar(
+                    "metrics/validation_exact_accuracy",
+                    validation_metrics["exact_accuracy"],
+                    epoch + 1,
+                )
+                writer.add_scalar(
+                    "metrics/validation_character_accuracy",
+                    validation_metrics["character_accuracy"],
+                    epoch + 1,
+                )
+                writer.add_scalar(
+                    "metrics/validation_character_error_rate",
+                    validation_metrics["character_error_rate"],
+                    epoch + 1,
+                )
+                writer.add_scalar("learning_rate", optimizer.param_groups[0]["lr"], epoch + 1)
+                writer.close()
+
+            print(
+                f"{plate_type} train loss: {train_loss:.4f} | "
+                f"val loss: {val_loss:.4f} | "
+                f"exact: {validation_metrics['exact_accuracy']:.4f} | "
+                f"char: {validation_metrics['character_accuracy']:.4f} | "
+                f"CER: {validation_metrics['character_error_rate']:.4f}"
+            )
 
 
 def train(
@@ -601,6 +723,7 @@ if __name__ == "__main__":
             transform=VisionAugmentation(),
             config=config,
             checkpoint_dir=paths["directory"],
+            log_dir=paths["tensorboard"],
             seed=config["seed"],
             strict_labels=True,
         )
