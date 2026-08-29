@@ -351,6 +351,15 @@ def train_plate_type_split(
     if not model_specs:
         raise ValueError("No examples were found for the configured plate type split.")
 
+    writers = {}
+    if log_dir is not None:
+        from torch.utils.tensorboard import SummaryWriter
+
+        for spec in model_specs:
+            writers[spec["plate_type"]] = SummaryWriter(
+                log_dir=os.path.join(log_dir, spec["plate_type"])
+            )
+
     batch_size = config.get("batch_size", 32)
     balance_plate_type_updates = config.get("balance_plate_type_updates", True)
     target_batch_count = None
@@ -375,11 +384,7 @@ def train_plate_type_split(
                     batch_size=batch_size,
                     target_batch_count=target_batch_count,
                 )
-            writer = None
-            if log_dir is not None:
-                from torch.utils.tensorboard import SummaryWriter
-
-                writer = SummaryWriter(log_dir=os.path.join(log_dir, plate_type))
+            writer = writers.get(plate_type)
 
             print(
                 f"Training {plate_type} model for epoch {epoch + 1}: "
@@ -475,7 +480,6 @@ def train_plate_type_split(
                     epoch + 1,
                 )
                 writer.add_scalar("learning_rate", optimizer.param_groups[0]["lr"], epoch + 1)
-                writer.close()
 
             print(
                 f"{plate_type} train loss: {train_loss:.4f} | "
@@ -484,6 +488,9 @@ def train_plate_type_split(
                 f"char: {validation_metrics['character_accuracy']:.4f} | "
                 f"CER: {validation_metrics['character_error_rate']:.4f}"
             )
+
+    for writer in writers.values():
+        writer.close()
 
 
 def train(
