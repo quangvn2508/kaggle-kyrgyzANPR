@@ -3,6 +3,7 @@ import csv
 from pathlib import Path
 
 from PIL import Image
+from tqdm import tqdm
 
 from .dataset import classify_plate_type
 from .inference import load_inference_model, predict_images
@@ -84,7 +85,12 @@ def write_predictions_csv(model_or_bundle, image_dir, output_path, batch_size=32
         writer.writerow(["path", "label"])
 
         if isinstance(model_or_bundle, dict):
-            for path in image_paths:
+            for path in tqdm(
+                image_paths,
+                desc="Processing images",
+                unit="image",
+                dynamic_ncols=True,
+            ):
                 with Image.open(path) as image:
                     model = _select_model_for_image(model_or_bundle, image)
                     target_size = getattr(model, "img_size", (64, 288))
@@ -97,7 +103,12 @@ def write_predictions_csv(model_or_bundle, image_dir, output_path, batch_size=32
 
         model = model_or_bundle
         target_size = getattr(model, "img_size", (64, 288))
-        for start in range(0, len(image_paths), batch_size):
+        for start in tqdm(
+            range(0, len(image_paths), batch_size),
+            desc="Processing batches",
+            unit="batch",
+            dynamic_ncols=True,
+        ):
             batch_paths = image_paths[start : start + batch_size]
             with_image_files = [Image.open(path) for path in batch_paths]
             try:
