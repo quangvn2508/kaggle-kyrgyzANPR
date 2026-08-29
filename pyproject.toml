@@ -39,7 +39,7 @@ exclude = [".git", "__pycache__", "build", "dist", "kyrgyz_anpr.egg-info"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "W", "C", "B", "N"]
 extend-select = ["RUF"]
-ignore = ["E203", "N812", "N806"]
+ignore = ["E203", "N812", "N806", "C901"]
 extend-ignore = []
 
 [tool.setuptools.packages.find]

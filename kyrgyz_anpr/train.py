@@ -199,6 +199,24 @@ def _plate_type_target_size(config, plate_type, fallback=(64, 288)):
     return tuple(target_size)
 
 
+def _balance_train_subset(subset, batch_size=32, target_batch_count=None):
+    """Return a train subset sized to a target number of batches."""
+    if len(subset) == 0:
+        return subset
+
+    if target_batch_count is None:
+        target_batch_count = max(1, len(subset) // batch_size)
+
+    target_batch_count = max(1, int(target_batch_count))
+    max_samples = max(1, target_batch_count * batch_size)
+    if len(subset) <= max_samples:
+        return subset
+
+    if hasattr(subset, "dataset") and hasattr(subset, "indices"):
+        return torch.utils.data.Subset(subset.dataset, subset.indices[:max_samples])
+    return subset[:max_samples]
+
+
 def _git_commit():
     try:
         return subprocess.check_output(
@@ -323,6 +341,15 @@ def train_plate_type_split(
     if not model_specs:
         raise ValueError("No examples were found for the configured plate type split.")
 
+    batch_size = config.get("batch_size", 32)
+    target_batch_count = max(
+        1,
+        min(
+            max(len(spec["train_subset"]) // batch_size for spec in model_specs),
+            max(1, min(len(spec["train_subset"]) // batch_size for spec in model_specs)),
+        ),
+    )
+
     for epoch in range(config["epochs"]):
         print(f"\nGlobal epoch {epoch + 1}/{config['epochs']}")
         for spec in model_specs:
@@ -334,6 +361,7 @@ def train_plate_type_split(
             val_subset = spec["val_subset"]
             target_size = spec["target_size"]
 
+            train_subset = _balance_train_subset(train_subset, batch_size=batch_size, target_batch_count=target_batch_count)
             writer = None
             if log_dir is not None:
                 from torch.utils.tensorboard import SummaryWriter
@@ -347,7 +375,7 @@ def train_plate_type_split(
 
             train_loader = DataLoader(
                 train_subset,
-                batch_size=config.get("batch_size", 32),
+                batch_size=batch_size,
                 shuffle=True,
                 num_workers=config.get("workers", 4),
                 collate_fn=license_plate_collate_fn,

@@ -7,6 +7,7 @@ from kyrgyz_anpr.config import experiment_paths, load_experiment_config
 from kyrgyz_anpr.dataset import classify_plate_type
 from kyrgyz_anpr.model import OCRModel, VisionBackbone
 from kyrgyz_anpr.train import (
+    _balance_train_subset,
     apply_backbone_freeze_policy,
     build_run_metadata,
     evaluate,
@@ -135,6 +136,15 @@ def test_ctc_decode_keeps_adjacent_duplicate_characters_and_removes_blanks():
     assert decode([0, 11, 11, 12, 0, 12, 0, 13]) == "AABBC"
     assert decode([0, 0, 0]) == ""
     assert decode([11, 0, 12, 13]) == "ABC"
+
+
+def test_balance_train_subset_keeps_same_update_budget_across_plate_types():
+    dataset = list(range(12))
+    subset = torch.utils.data.Subset(dataset, list(range(12)))
+
+    balanced = _balance_train_subset(subset, batch_size=4, target_batch_count=2)
+    assert len(balanced) == 8
+    assert list(balanced.indices) == list(range(8))
 
 
 def test_evaluation_metrics_are_reported():
