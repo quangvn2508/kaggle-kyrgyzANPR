@@ -25,14 +25,19 @@ def encode(text: str):
 def decode(indices):
     """Decode CTC-style indices to text.
 
-    Blank tokens are dropped, but repeated adjacent characters are preserved.
-    This matches plate labels where repeated glyphs like "11", "AA", or "KK"
-    are legitimate and must not be collapsed away.
+    Standard CTC decoding removes blanks and collapses repeated adjacent tokens
+    that occur without a blank separator. This preserves valid plate labels such
+    as "AA" only when they are emitted as A, blank, A in the underlying logits.
     """
     decoded = []
+    previous = None
     for index in indices:
         index = int(index)
         if index == BLANK or index not in idx_to_token:
+            previous = None
             continue
-        decoded.append(idx_to_token[index])
+        token = idx_to_token[index]
+        if token != previous:
+            decoded.append(token)
+        previous = token
     return "".join(decoded)

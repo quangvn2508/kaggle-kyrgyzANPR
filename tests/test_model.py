@@ -132,10 +132,12 @@ def test_backbone_freeze_policy_freezes_only_the_pretrained_backbone():
     assert all(param.requires_grad for param in model.backbone.parameters())
 
 
-def test_ctc_decode_keeps_adjacent_duplicate_characters_and_removes_blanks():
-    assert decode([0, 11, 11, 12, 0, 12, 0, 13]) == "AABBC"
+def test_ctc_decode_follows_standard_ctc_rules_for_repeated_characters():
+    assert decode([0, 11, 11, 12, 0, 12, 0, 13]) == "ABBC"
     assert decode([0, 0, 0]) == ""
     assert decode([11, 0, 12, 13]) == "ABC"
+    assert decode([11, 0, 11]) == "AA"
+    assert decode([11, 11, 0, 11, 11]) == "AA"
 
 
 def test_balance_train_subset_keeps_same_update_budget_across_plate_types():
