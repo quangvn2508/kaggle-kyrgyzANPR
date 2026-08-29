@@ -291,10 +291,16 @@ def train_plate_type_split(
             [0.8, 0.2],
             generator=torch.Generator().manual_seed(seed),
         )
+        target_size = _plate_type_target_size(config, plate_type, default_target)
+        print(
+            f"\nTraining {plate_type} model: "
+            f"{len(train_subset)} train samples, {len(val_subset)} val samples, "
+            f"target_size={target_size}"
+        )
         model = OCRModel(
             model_name=config["model_name"],
             pretrained=config.get("pretrained", True),
-            img_size=_plate_type_target_size(config, plate_type, default_target),
+            img_size=target_size,
             hidden_size=config.get("hidden_size", 64),
             num_classes=len(TOKENS) + 1,
         )
