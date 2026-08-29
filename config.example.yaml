@@ -3,20 +3,28 @@
 #   cp config.example.yaml experiments/my_experiment/config.yaml
 
 mode: train
-data_root: ./data
-dataset_version: local-v1
-model_name: resnet18
-pretrained: true
-target_size: [64, 288]
-double_line_target_size: [64, 128]
-single_line_target_size: [64, 288]
-plate_type_split: true
-balance_plate_type_updates: true
-hidden_size: 64
-batch_size: 32
-workers: 4
-epochs: 10
-freeze_backbone_epochs: 0
-seed: 42
-learning_rate: 0.0003
-weight_decay: 0.0001
+
+data:
+  root: ./data
+  dataset_version: local-v1
+
+model:
+  name: resnet18
+  pretrained: true
+  target_size: [64, 288]
+  double_line_target_size: [64, 128]
+  single_line_target_size: [64, 288]
+  plate_type_split: true
+  balance_plate_type_updates: true
+  hidden_size: 64
+
+training:
+  epochs: 10
+  seed: 42
+  batch_size: 32
+  workers: 4
+  freeze_backbone_epochs: 0
+
+optimizer:
+  learning_rate: 0.0003
+  weight_decay: 0.0001

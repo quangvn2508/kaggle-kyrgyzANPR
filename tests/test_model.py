@@ -186,6 +186,52 @@ def test_named_experiment_config_is_loaded():
     assert config["pretrained"] is True
 
 
+def test_grouped_experiment_config_is_normalized(tmp_path):
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(
+        """
+mode: train
+
+data:
+  root: ./data
+  dataset_version: local-v1
+
+model:
+  name: resnet18
+  pretrained: true
+  target_size: [64, 288]
+  double_line_target_size: [64, 128]
+  single_line_target_size: [64, 288]
+  plate_type_split: true
+  balance_plate_type_updates: true
+  hidden_size: 64
+
+training:
+  epochs: 10
+  seed: 42
+  batch_size: 32
+  workers: 4
+  freeze_backbone_epochs: 0
+
+optimizer:
+  learning_rate: 0.0003
+  weight_decay: 0.0001
+""".strip(),
+        encoding="utf-8",
+    )
+
+    config = load_experiment_config(config_path)
+    assert config["data_root"] == "./data"
+    assert config["dataset_version"] == "local-v1"
+    assert config["model_name"] == "resnet18"
+    assert config["target_size"] == [64, 288]
+    assert config["double_line_target_size"] == [64, 128]
+    assert config["single_line_target_size"] == [64, 288]
+    assert config["epochs"] == 10
+    assert config["learning_rate"] == 0.0003
+    assert config["weight_decay"] == 0.0001
+
+
 def test_experiment_paths_keep_outputs_beside_config(tmp_path):
     config_path = tmp_path / "experiment" / "config.yaml"
     paths = experiment_paths(config_path)
