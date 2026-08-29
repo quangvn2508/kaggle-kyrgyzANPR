@@ -200,7 +200,7 @@ def _plate_type_target_size(config, plate_type, fallback=(64, 288)):
 
 
 def _balance_train_subset(subset, batch_size=32, target_batch_count=None):
-    """Return a train subset sized to a target number of batches."""
+    """Oversample the smaller subset so each plate-type model has a similar update count."""
     if len(subset) == 0:
         return subset
 
@@ -208,13 +208,23 @@ def _balance_train_subset(subset, batch_size=32, target_batch_count=None):
         target_batch_count = max(1, len(subset) // batch_size)
 
     target_batch_count = max(1, int(target_batch_count))
-    max_samples = max(1, target_batch_count * batch_size)
-    if len(subset) <= max_samples:
+    target_samples = target_batch_count * batch_size
+    if len(subset) >= target_samples:
         return subset
 
     if hasattr(subset, "dataset") and hasattr(subset, "indices"):
-        return torch.utils.data.Subset(subset.dataset, subset.indices[:max_samples])
-    return subset[:max_samples]
+        indices = list(subset.indices)
+        repeated = []
+        while len(repeated) < target_samples:
+            repeated.extend(indices)
+        balanced_indices = repeated[:target_samples]
+        return torch.utils.data.Subset(subset.dataset, balanced_indices)
+
+    items = list(subset)
+    repeated = []
+    while len(repeated) < target_samples:
+        repeated.extend(items)
+    return repeated[:target_samples]
 
 
 def _git_commit():
@@ -346,7 +356,7 @@ def train_plate_type_split(
     target_batch_count = None
     if balance_plate_type_updates:
         batch_counts = [max(1, len(spec["train_subset"]) // batch_size) for spec in model_specs]
-        target_batch_count = max(1, min(batch_counts))
+        target_batch_count = max(1, max(batch_counts))
 
     for epoch in range(config["epochs"]):
         print(f"\nGlobal epoch {epoch + 1}/{config['epochs']}")

@@ -139,12 +139,12 @@ def test_ctc_decode_keeps_adjacent_duplicate_characters_and_removes_blanks():
 
 
 def test_balance_train_subset_keeps_same_update_budget_across_plate_types():
-    dataset = list(range(12))
-    subset = torch.utils.data.Subset(dataset, list(range(12)))
+    dataset = list(range(6))
+    subset = torch.utils.data.Subset(dataset, list(range(6)))
 
     balanced = _balance_train_subset(subset, batch_size=4, target_batch_count=2)
     assert len(balanced) == 8
-    assert list(balanced.indices) == list(range(8))
+    assert list(balanced.indices) == [0, 1, 2, 3, 4, 5, 0, 1]
 
 
 def test_evaluation_metrics_are_reported():
